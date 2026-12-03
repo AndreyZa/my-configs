@@ -21,7 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, macos-15-intel]
+        # Intel Macs are not covered: Homebrew no longer ships current mise
+        # bottles for x86_64 macOS, so the DevOps profile cannot work there.
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +35,11 @@ jobs:
           sudo apt-get install -y zsh git curl fontconfig python3 shellcheck
       - name: Install test prerequisites (macOS)
         if: runner.os == 'macOS'
-        run: brew install zsh git curl python shellcheck
+        # The runner image's Homebrew metadata is stale and is not refreshed on
+        # install; test against the same formulae users get (e.g. current mise).
+        run: |
+          brew update
+          brew install zsh git curl python shellcheck
       - name: Static checks
         run: |
           for script in setup.sh lib/bootstrap.sh scripts/devops.sh tests/*.sh; do /bin/bash -n "$script"; done
