@@ -11,8 +11,9 @@ usage() {
   cat <<'EOF'
 Usage: bash scripts/devops.sh [--check] [--update] [--target-dir DIR] [--skip-packages]
 
-Install kubectl, Helm, kubecolor, Terraform, Terragrunt and Ansible through mise.
-Ansible uses its own uv-managed Python 3.14, without changing the system Python.
+Install kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible and ansible-lint
+through mise. Ansible and ansible-lint use their own uv-managed Python 3.14,
+without changing the system Python.
 --check          Check the profile, shims and real tool executables; no writes/network.
 --update         Resolve current stable releases and save their exact versions.
 --target-dir DIR Store this profile and its tool data beneath DIR (default: home).
@@ -47,11 +48,13 @@ STATE_DIR="$TARGET_DIR/.local/state/my-configs"
 PROFILE="$CONFIG_DIR/conf.d/my-configs-devops.toml"
 STAMP="$STATE_DIR/devops-profile.sha256"
 EXECUTABLES="$STATE_DIR/devops-executables.tsv"
-COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook uv)
-TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' uv)
-TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core')
-LATEST=(kubectl@latest helm@latest kubecolor@latest terraform@latest terragrunt@latest uv@latest 'pipx:ansible-core@latest')
-ANSIBLE_PYTHON_ARGS='--python 3.14'
+COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook ansible-lint uv)
+TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' uv)
+TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint')
+LATEST=(kubectl@latest helm@latest kubecolor@latest terraform@latest terragrunt@latest uv@latest 'pipx:ansible-core@latest' 'pipx:ansible-lint@latest')
+# cryptography 51 makes every ansible-core command print a DSA deprecation
+# warning (ansible/ansible#88014). Drop the pin once a fixed ansible-core ships.
+ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51'
 
 log() { printf 'devops: %s\n' "$*"; }
 die() { printf 'devops: %s\n' "$*" >&2; exit 1; }
@@ -276,10 +279,14 @@ run_optional_download() {
   return 1
 }
 contains_tool() { case "$1" in *"|$2|"*) return 0 ;; *) return 1 ;; esac; }
+# Python tools are installed by uv into their own environments.
+is_python_tool() { case "$1" in pipx:*) return 0 ;; *) return 1 ;; esac; }
 shim_tool() {
   case "$1" in
     kubectl|helm|kubecolor|terraform|terragrunt|uv) printf '%s\n' "$1" ;;
     uvx) printf 'uv\n' ;;
+    # ansible-lint is a separate package; match it before ansible-core's commands.
+    ansible-lint) printf 'pipx:ansible-lint\n' ;;
     ansible|ansible-*) printf 'pipx:ansible-core\n' ;;
     *) return 1 ;;
   esac
@@ -322,9 +329,9 @@ for tool in "${TOOLS[@]}"; do
   if [ -n "$current" ] && ! contains_tool "$REPAIR_IDS" "$tool"; then
     if [ "$HEALTHY" -eq 1 ] || tool_available "$tool"; then old_healthy=1; fi
   fi
-  # A working old Ansible environment is usable without uv. Installing a new
+  # A working old Python tool environment is usable without uv. Installing a new
   # environment, however, requires uv; do not fall back to a global pipx/Python.
-  if [ "$tool" = 'pipx:ansible-core' ] && ! contains_tool "$READY_TOOLS" uv; then
+  if is_python_tool "$tool" && ! contains_tool "$READY_TOOLS" uv; then
     keep_or_skip 'uv is unavailable after HTTP 404'
     continue
   fi
@@ -342,11 +349,11 @@ for tool in "${TOOLS[@]}"; do
   fi
   # Bare CLI paths work on older mise; quoted TOML keys are written by mise.
   key="tools.$tool"
-  if [ "$tool" = 'pipx:ansible-core' ] || mise_run config get --file "$ACTIVE_PROFILE" "$key.version" >/dev/null 2>&1; then key="$key.version"; fi
+  if is_python_tool "$tool" || mise_run config get --file "$ACTIVE_PROFILE" "$key.version" >/dev/null 2>&1; then key="$key.version"; fi
   if [ "$current" != "$latest" ]; then mise_run config set --file "$ACTIVE_PROFILE" --type string -- "$key" "$latest"; fi
   options_changed=0
-  if [ "$tool" = 'pipx:ansible-core' ]; then
-    key='tools.pipx:ansible-core.uvx_args'
+  if is_python_tool "$tool"; then
+    key="tools.$tool.uvx_args"
     option=$(mise_run config get --file "$ACTIVE_PROFILE" "$key" 2>/dev/null || true)
     if [ "$option" != "$ANSIBLE_PYTHON_ARGS" ]; then
       mise_run config set --file "$ACTIVE_PROFILE" --type string -- "$key" "$ANSIBLE_PYTHON_ARGS"
@@ -355,8 +362,11 @@ for tool in "${TOOLS[@]}"; do
   fi
   if [ "$old_healthy" -eq 0 ] || [ "$current" != "$latest" ] || [ "$options_changed" -eq 1 ]; then
     install_args=(install)
+    # Changed uv options do not change the install path, so mise would keep the
+    # old environment unless the same version is reinstalled explicitly.
     if contains_tool "$REPAIR_IDS" "$tool" \
-      || { [ -n "$current" ] && [ "$current" = "$latest" ] && [ "$old_healthy" -eq 0 ]; }; then install_args+=(--force); fi
+      || { [ -n "$current" ] && [ "$current" = "$latest" ] \
+        && { [ "$old_healthy" -eq 0 ] || [ "$options_changed" -eq 1 ]; }; }; then install_args+=(--force); fi
     if run_optional_download "${install_args[@]}" "$tool"; then :
     else
       result=$?
@@ -452,7 +462,7 @@ fi
 if [ "$MISSING_COUNT" -gt 0 ]; then
   warn "DevOps profile is partial: $MISSING_COUNT tool(s) unavailable; --check will report missing commands"
 else
-  log 'DevOps profile is ready: kubectl, Helm, kubecolor, Terraform, Terragrunt and Ansible.'
+  log 'DevOps profile is ready: kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible and ansible-lint.'
 fi
 log "Open a new shell; managed shims: $DATA_DIR/shims"
 log 'Docker Desktop/daemon is a separate installation; no services were changed.'

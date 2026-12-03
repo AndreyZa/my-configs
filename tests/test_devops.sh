@@ -49,12 +49,17 @@ def parse_key(key):
 def names(tool):
     if tool == 'pipx:ansible-core':
         return ['ansible', 'ansible-playbook', 'ansible-galaxy', 'ansible-vault']
+    if tool == 'pipx:ansible-lint':
+        return ['ansible-lint']
     if tool == 'uv':
         return ['uv', 'uvx']
     return [tool]
 
 def location(name):
-    tool = 'pipx:ansible-core' if name.startswith('ansible') else ('uv' if name == 'uvx' else name)
+    if name == 'ansible-lint':
+        tool = 'pipx:ansible-lint'
+    else:
+        tool = 'pipx:ansible-core' if name.startswith('ansible') else ('uv' if name == 'uvx' else name)
     value = read_tools()[tool]
     version = value['version'] if isinstance(value, dict) else value
     return data / 'installs' / tool.replace(':', '-') / version / 'bin' / name
@@ -208,6 +213,10 @@ cp "$TARGET/.config/mise/config.toml" "$FIXTURE/user-config"
 cp "$TARGET/.config/mise/conf.d/user.toml" "$FIXTURE/user-fragment"
 run_profile > "$FIXTURE/output"
 grep -q 'tools.pipx:ansible-core.uvx_args' "$LOG" || fail 'backend option path was not exercised'
+grep -q 'tools.pipx:ansible-lint.uvx_args' "$LOG" || fail 'ansible-lint did not get the isolated Python'
+[ "$(readlink "$TARGET/.local/share/mise/shims/ansible-lint")" = "$BIN/mise" ] || fail 'ansible-lint shim missing'
+grep -q '^exe:ansible-lint	.*/pipx-ansible-lint/' "$TARGET/.local/state/my-configs/devops-executables.tsv" \
+  || fail 'ansible-lint resolved to the wrong package'
 if grep -q 'tools\."' "$LOG"; then fail 'quoted CLI tool key was used'; fi
 PROFILE="$TARGET/.config/mise/conf.d/my-configs-devops.toml"
 MANIFEST="$TARGET/.local/state/my-configs/devops-executables.tsv"
@@ -296,7 +305,7 @@ FAKE_FAIL_TOOL=terraform run_profile > "$FIXTURE/output" 2>&1
 grep -q 'WARNING: terraform: HTTP 404' "$FIXTURE/output" || fail '404 warning missing'
 [ ! -e "$TARGET/.local/share/mise/shims/terraform" ] || fail '404 exposed a broken Terraform shim'
 if grep -q '^"terraform"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml"; then fail 'unavailable tool stayed selected'; fi
-for name in kubectl helm kubecolor terragrunt uv ansible ansible-playbook; do
+for name in kubectl helm kubecolor terragrunt uv ansible ansible-playbook ansible-lint; do
   [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "404 prevented $name installation"
 done
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'partial profile reported healthy'; fi
@@ -358,14 +367,29 @@ run_profile --check > "$FIXTURE/output"
 TARGET="$FIXTURE/http404-uv"
 : > "$LOG"
 FAKE_FAIL_TOOL=uv run_profile > "$FIXTURE/output" 2>&1
-if grep -E '^install .*pipx:ansible-core|^latest pipx:ansible-core' "$LOG" >/dev/null; then fail 'Ansible attempted without uv'; fi
+if grep -E '^install .*pipx:ansible-(core|lint)|^latest pipx:ansible-(core|lint)' "$LOG" >/dev/null; then fail 'Ansible attempted without uv'; fi
 [ ! -e "$TARGET/.local/share/mise/shims/uv" ] || fail '404 uv shim published'
 [ ! -e "$TARGET/.local/share/mise/shims/ansible" ] || fail 'Ansible shim published without uv'
+[ ! -e "$TARGET/.local/share/mise/shims/ansible-lint" ] || fail 'ansible-lint shim published without uv'
 [ -x "$TARGET/.local/share/mise/shims/terraform" ] || fail 'uv failure stopped independent tools'
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'missing uv/Ansible reported healthy'; fi
 : > "$LOG"
 run_profile > "$FIXTURE/output"
-[ "$(grep -c '^install ' "$LOG")" -eq 2 ] || fail 'uv recovery reinstalled independent tools'
+[ "$(grep -c '^install ' "$LOG")" -eq 3 ] || fail 'uv recovery reinstalled independent tools'
+run_profile --check > "$FIXTURE/output"
+
+# Changed uv options for the same version must rebuild that Python environment.
+TARGET="$FIXTURE/options-change"
+run_profile > "$FIXTURE/output"
+options_profile="$TARGET/.config/mise/conf.d/my-configs-devops.toml"
+sed -i.bak -E '/^"pipx:ansible-(core|lint)"/s/uvx_args = "[^"]*"/uvx_args = "--python 3.13"/' "$options_profile"
+rm -f "$options_profile.bak"
+: > "$LOG"
+run_profile --update > "$FIXTURE/output"
+grep -q '^install --force pipx:ansible-core$' "$LOG" || fail 'changed uv options did not rebuild Ansible'
+grep -q '^install --force pipx:ansible-lint$' "$LOG" || fail 'changed uv options did not rebuild ansible-lint'
+if grep -Eq '^install( --force)? (kubectl|helm|terraform)$' "$LOG"; then fail 'option change reinstalled unrelated tools'; fi
+if grep -q 'python 3.13' "$options_profile"; then fail 'stale uv options kept in profile'; fi
 run_profile --check > "$FIXTURE/output"
 
 # Release archives can contain a regular binary without its executable bit.

@@ -162,9 +162,11 @@ bash my-configs/setup.sh --devops --check
 bash my-configs/setup.sh --devops --update
 ```
 
-Профиль устанавливает kubectl, Helm, kubecolor, Terraform, Terragrunt и Ansible
-через mise. Конфигурация профиля отделена от остальных настроек mise; настройки
-конкретного проекта имеют приоритет. Python для Ansible изолирован.
+Профиль устанавливает kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible и
+ansible-lint через mise. Конфигурация профиля отделена от остальных настроек mise;
+настройки конкретного проекта имеют приоритет. Python для Ansible и ansible-lint
+изолирован. После обновления my-configs, добавившего инструмент, профиль
+применяется с `--update`.
 Docker Engine/Desktop и Kubernetes-кластер профиль не разворачивает.
 
 Если источник отдельного DevOps-инструмента отвечает **HTTP 404**, установщик
