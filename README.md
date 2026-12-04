@@ -165,12 +165,23 @@ bash my-configs/setup.sh --devops --check
 bash my-configs/setup.sh --devops --update
 ```
 
-Профиль устанавливает kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible и
-ansible-lint через mise. Конфигурация профиля отделена от остальных настроек mise;
-настройки конкретного проекта имеют приоритет. Python для Ansible и ansible-lint
-изолирован. После обновления my-configs, добавившего инструмент, профиль
-применяется с `--update`.
+Профиль устанавливает через mise kubectl, Helm, kubecolor, Terraform, Terragrunt,
+Ansible, ansible-lint, GitHub CLI (`gh`), Vault, k9s, kubectx/kubens, Pulumi,
+crane, ShellCheck и kubeconform. Конфигурация профиля отделена от остальных
+настроек mise; настройки конкретного проекта имеют приоритет. Python для Ansible
+и ansible-lint изолирован. После обновления my-configs, добавившего инструмент,
+профиль применяется с `--update`.
 Docker Engine/Desktop и Kubernetes-кластер профиль не разворачивает.
+
+kubectl можно держать на последнем патче минорной версии кластера:
+
+```bash
+bash my-configs/scripts/devops.sh --update --kubectl-track 1.36
+```
+
+Выбор запоминается в `~/.local/state/my-configs/devops-kubectl-track`, и
+следующие `--update` обновляют kubectl только внутри этой ветки.
+`--kubectl-track latest` возвращает kubectl к последнему релизу.
 
 Если источник отдельного DevOps-инструмента отвечает **HTTP 404**, установщик
 выдаёт warning, пропускает недоступный инструмент и продолжает остальные шаги.

@@ -392,6 +392,34 @@ if grep -Eq '^install( --force)? (kubectl|helm|terraform)$' "$LOG"; then fail 'o
 if grep -q 'python 3.13' "$options_profile"; then fail 'stale uv options kept in profile'; fi
 run_profile --check > "$FIXTURE/output"
 
+# kubectl can follow a cluster's minor version; the choice persists across runs.
+TARGET="$FIXTURE/kubectl-track"
+run_profile > "$FIXTURE/output"
+for name in gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform; do
+  [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "$name shim missing"
+done
+track_file="$TARGET/.local/state/my-configs/devops-kubectl-track"
+[ ! -e "$track_file" ] || fail 'default profile pinned a kubectl track'
+if run_profile --kubectl-track 1.36 > "$FIXTURE/output" 2>&1; then fail 'track change applied without --update'; fi
+grep -q 'rerun with --update' "$FIXTURE/output" || fail 'track change did not ask for --update'
+[ ! -e "$track_file" ] || fail 'rejected track change was remembered'
+: > "$LOG"
+FAKE_LATEST_VERSION=1.36.9 run_profile --update --kubectl-track 1.36 > "$FIXTURE/output"
+grep -q '^latest kubectl@1.36$' "$LOG" || fail 'kubectl track was not resolved'
+grep -q '^latest helm@latest$' "$LOG" || fail 'other tools left the latest channel'
+[ "$(cat "$track_file")" = 1.36 ] || fail 'kubectl track not remembered'
+: > "$LOG"
+run_profile > "$FIXTURE/output"
+[ ! -s "$LOG" ] || fail 'remembered track did not keep the profile current'
+run_profile --check > "$FIXTURE/output"
+: > "$LOG"
+run_profile --update > "$FIXTURE/output"
+grep -q '^latest kubectl@1.36$' "$LOG" || fail 'plain --update forgot the kubectl track'
+run_profile --update --kubectl-track latest > "$FIXTURE/output"
+[ ! -e "$track_file" ] || fail 'latest kept a kubectl track'
+run_profile --check > "$FIXTURE/output"
+if run_profile --kubectl-track 1.36.1 > "$FIXTURE/output" 2>&1; then fail 'patch-level track accepted'; fi
+
 # Release archives can contain a regular binary without its executable bit.
 TARGET="$FIXTURE/nonexec-terragrunt"
 FAKE_NONEXEC_TOOL=terragrunt run_profile > "$FIXTURE/output"

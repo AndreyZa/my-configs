@@ -56,6 +56,15 @@ fi
 "$MISE_DATA_DIR/shims/terragrunt" --version
 "$MISE_DATA_DIR/shims/ansible" --version
 "$MISE_DATA_DIR/shims/ansible-lint" --version
+"$MISE_DATA_DIR/shims/gh" --version
+"$MISE_DATA_DIR/shims/vault" version
+"$MISE_DATA_DIR/shims/k9s" version --short
+"$MISE_DATA_DIR/shims/kubectx" --version
+"$MISE_DATA_DIR/shims/kubens" --version
+"$MISE_DATA_DIR/shims/pulumi" version
+"$MISE_DATA_DIR/shims/crane" version
+"$MISE_DATA_DIR/shims/shellcheck" --version
+"$MISE_DATA_DIR/shims/kubeconform" -v
 test ! -e "$MISE_DATA_DIR/shims/python"
 test ! -e "$MISE_DATA_DIR/shims/python3"
 
@@ -122,4 +131,9 @@ cp -pP "$fixture/terraform-before-404" "$terraform_executable"
 python3 "$repo/tests/snapshot_tree.py" capture "$target" "$fixture/after-recovery.json"
 "$BASH" "$repo/scripts/devops.sh" --skip-packages --target-dir "$target"
 python3 "$repo/tests/snapshot_tree.py" check "$target" "$fixture/after-recovery.json"
+
+# A remembered kubectl track resolves to that minor's newest real patch.
+"$BASH" "$repo/scripts/devops.sh" --skip-packages --update --kubectl-track 1.36 --target-dir "$target"
+"$MISE_DATA_DIR/shims/kubectl" version --client | grep 'Client Version: v1\.36\.'
+"$BASH" "$repo/scripts/devops.sh" --check --target-dir "$target"
 printf '%s\n' 'DevOps CLI installation and pinned repeatability OK'

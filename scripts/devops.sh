@@ -7,17 +7,23 @@ CHECK=0
 UPDATE=0
 SKIP_PACKAGES=0
 TARGET_DIR="$HOME"
+KUBECTL_TRACK_OPTION=''
 usage() {
   cat <<'EOF'
 Usage: bash scripts/devops.sh [--check] [--update] [--target-dir DIR] [--skip-packages]
+                              [--kubectl-track X.Y|latest]
 
-Install kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible and ansible-lint
+Install kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible, ansible-lint,
+GitHub CLI, Vault, k9s, kubectx/kubens, Pulumi, crane, ShellCheck and kubeconform
 through mise. Ansible and ansible-lint use their own uv-managed Python 3.14,
 without changing the system Python.
 --check          Check the profile, shims and real tool executables; no writes/network.
 --update         Resolve current stable releases and save their exact versions.
 --target-dir DIR Store this profile and its tool data beneath DIR (default: home).
 --skip-packages  Require an existing mise; do not install its OS package.
+--kubectl-track  Keep kubectl on the newest patch of minor X.Y (for example, the
+                 cluster's version); "latest" returns to the newest release.
+                 The choice is remembered; apply a change with --update.
 
 mise itself is updated by APT/Homebrew. Docker and services are not installed.
 EOF
@@ -30,6 +36,10 @@ while [ "$#" -gt 0 ]; do
     --target-dir)
       [ "$#" -ge 2 ] || { echo '--target-dir needs a directory' >&2; exit 2; }
       TARGET_DIR=$2; shift ;;
+    --kubectl-track)
+      [ "$#" -ge 2 ] || { echo '--kubectl-track needs X.Y or latest' >&2; exit 2; }
+      [[ "$2" =~ ^([0-9]+\.[0-9]+|latest)$ ]] || { echo '--kubectl-track needs X.Y or latest' >&2; exit 2; }
+      KUBECTL_TRACK_OPTION=$2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -48,10 +58,26 @@ STATE_DIR="$TARGET_DIR/.local/state/my-configs"
 PROFILE="$CONFIG_DIR/conf.d/my-configs-devops.toml"
 STAMP="$STATE_DIR/devops-profile.sha256"
 EXECUTABLES="$STATE_DIR/devops-executables.tsv"
-COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook ansible-lint uv)
-TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' uv)
-TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint')
-LATEST=(kubectl@latest helm@latest kubecolor@latest terraform@latest terragrunt@latest uv@latest 'pipx:ansible-core@latest' 'pipx:ansible-lint@latest')
+KUBECTL_TRACK_FILE="$STATE_DIR/devops-kubectl-track"
+# Plain binaries share one rule: the command and the mise tool have one name.
+PLAIN_TOOLS=(gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform)
+COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook ansible-lint uv "${PLAIN_TOOLS[@]}")
+TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' uv "${PLAIN_TOOLS[@]}")
+TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' "${PLAIN_TOOLS[@]}")
+if [ -n "$KUBECTL_TRACK_OPTION" ]; then KUBECTL_TRACK=$KUBECTL_TRACK_OPTION
+elif [ -f "$KUBECTL_TRACK_FILE" ]; then KUBECTL_TRACK=$(cat "$KUBECTL_TRACK_FILE")
+else KUBECTL_TRACK=latest
+fi
+[[ "$KUBECTL_TRACK" =~ ^([0-9]+\.[0-9]+|latest)$ ]] || { echo "Invalid kubectl track in $KUBECTL_TRACK_FILE" >&2; exit 2; }
+# The version request mise resolves on install and --update.
+tool_spec() {
+  case "$1" in
+    kubectl) printf 'kubectl@%s\n' "$KUBECTL_TRACK" ;;
+    *) printf '%s@latest\n' "$1" ;;
+  esac
+}
+LATEST=()
+for tool in "${TOOLS[@]}"; do LATEST+=("$(tool_spec "$tool")"); done
 # cryptography 51 makes every ansible-core command print a DSA deprecation
 # warning (ansible/ansible#88014). Drop the pin once a fixed ansible-core ships.
 ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51'
@@ -284,7 +310,10 @@ is_python_tool() { case "$1" in pipx:*) return 0 ;; *) return 1 ;; esac; }
 shim_tool() {
   case "$1" in
     kubectl|helm|kubecolor|terraform|terragrunt|uv) printf '%s\n' "$1" ;;
+    gh|vault|k9s|kubectx|kubens|pulumi|crane|shellcheck|kubeconform) printf '%s\n' "$1" ;;
     uvx) printf 'uv\n' ;;
+    # Language hosts ship in the Pulumi archive next to the CLI.
+    pulumi-*) printf 'pulumi\n' ;;
     # ansible-lint is a separate package; match it before ansible-core's commands.
     ansible-lint) printf 'pipx:ansible-lint\n' ;;
     ansible|ansible-*) printf 'pipx:ansible-core\n' ;;
@@ -337,7 +366,7 @@ for tool in "${TOOLS[@]}"; do
   fi
   latest=$current
   if [ -z "$current" ] || [ "$UPDATE" -eq 1 ]; then
-    if latest=$(run_optional_download latest "$tool@latest"); then :
+    if latest=$(run_optional_download latest "$(tool_spec "$tool")"); then :
     else
       result=$?
       if [ "$result" -ne 44 ]; then die "Cannot resolve $tool"; fi
@@ -459,10 +488,16 @@ if [ ! -f "$STAMP" ] || ! cmp -s "$TEMP_DIR/digest" "$STAMP"; then
   cp "$TEMP_DIR/digest" "$STAMP.my-configs-$$"
   mv -f "$STAMP.my-configs-$$" "$STAMP"
 fi
+# Remember the kubectl track only with the profile it produced.
+if [ "$KUBECTL_TRACK" = latest ]; then rm -f "$KUBECTL_TRACK_FILE"
+elif [ "$(cat "$KUBECTL_TRACK_FILE" 2>/dev/null || true)" != "$KUBECTL_TRACK" ]; then
+  printf '%s\n' "$KUBECTL_TRACK" > "$KUBECTL_TRACK_FILE.my-configs-$$"
+  mv -f "$KUBECTL_TRACK_FILE.my-configs-$$" "$KUBECTL_TRACK_FILE"
+fi
 if [ "$MISSING_COUNT" -gt 0 ]; then
   warn "DevOps profile is partial: $MISSING_COUNT tool(s) unavailable; --check will report missing commands"
 else
-  log 'DevOps profile is ready: kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible and ansible-lint.'
+  log "DevOps profile is ready: ${COMMANDS[*]}."
 fi
 log "Open a new shell; managed shims: $DATA_DIR/shims"
 log 'Docker Desktop/daemon is a separate installation; no services were changed.'
