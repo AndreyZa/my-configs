@@ -11,8 +11,8 @@ mc_die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 # Update these reviewed pins in the repository, then run setup.sh --update.
 mc_sources() {
   cat <<'SOURCES'
-oh-my-zsh|.oh-my-zsh|https://github.com/ohmyzsh/ohmyzsh.git|6010fb6260f359e71d99ba25f05f9215809b3ed2|6010fb6260f359e71d99ba25f05f9215809b3ed2|oh-my-zsh.sh
-powerlevel10k|.oh-my-zsh/custom/themes/powerlevel10k|https://github.com/romkatv/powerlevel10k.git|v1.20.0|35833ea15f14b71dbcebc7e54c104d8d56ca5268|powerlevel10k.zsh-theme
+oh-my-zsh|.oh-my-zsh|https://github.com/ohmyzsh/ohmyzsh.git|bb9193fa45531ff70a9beb969ddca40d5f3c8cb3|bb9193fa45531ff70a9beb969ddca40d5f3c8cb3|oh-my-zsh.sh
+powerlevel10k|.oh-my-zsh/custom/themes/powerlevel10k|https://github.com/romkatv/powerlevel10k.git|v1.21.0|50a35cc8d9f1488d18fb8aea6cddcfc31189cc9f|powerlevel10k.zsh-theme
 zsh-kubecolor|.oh-my-zsh/custom/plugins/zsh-kubecolor|https://github.com/devopstales/zsh-kubecolor.git|bfe53705f715aecda854080c9c72441f61beabb2|bfe53705f715aecda854080c9c72441f61beabb2|zsh-kubecolor.plugin.zsh
 zsh-autosuggestions|.oh-my-zsh/custom/plugins/zsh-autosuggestions|https://github.com/zsh-users/zsh-autosuggestions.git|v0.7.1|e52ee8ca55bcc56a17c828767a3f98f22a68d4eb|zsh-autosuggestions.zsh
 zsh-syntax-highlighting|.oh-my-zsh/custom/plugins/zsh-syntax-highlighting|https://github.com/zsh-users/zsh-syntax-highlighting.git|0.8.0|db085e4661f6aafd24e5acb5b2e17e4dd5dddf3e|zsh-syntax-highlighting.zsh
