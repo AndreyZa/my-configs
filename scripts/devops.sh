@@ -80,7 +80,7 @@ LATEST=()
 for tool in "${TOOLS[@]}"; do LATEST+=("$(tool_spec "$tool")"); done
 # cryptography 51 makes every ansible-core command print a DSA deprecation
 # warning (ansible/ansible#88014). Drop the pin once a fixed ansible-core ships.
-ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51'
+ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51 --with hvac --with netaddr --with jmespath --with kubernetes'
 
 log() { printf 'devops: %s\n' "$*"; }
 die() { printf 'devops: %s\n' "$*" >&2; exit 1; }
