@@ -133,13 +133,30 @@ mc_install_packages() {
   esac
 }
 
+# An existing checkout is taken over only when it already is the reviewed pin:
+# same origin, same commit and no tracked edits. Oh My Zsh is never adopted,
+# because .zshrc turns off its own updater for managed checkouts.
+mc_can_adopt_repo() {
+  local name=$1 dest=$2 url=$3 commit=$4 origin current changes
+  [[ "$name" != oh-my-zsh ]] || return 1
+  [[ ! -L "$dest" && -d "$dest/.git" && ! -L "$dest/.git" ]] || return 1
+  origin=$(git -C "$dest" remote get-url origin 2>/dev/null) || return 1
+  current=$(git -C "$dest" rev-parse HEAD 2>/dev/null) || return 1
+  changes=$(git -C "$dest" status --porcelain --untracked-files=no 2>/dev/null) || return 1
+  [[ "$origin" == "$url" && "$current" == "$commit" && -z "$changes" ]]
+}
+
 mc_install_repo() {
   local name=$1 dest=$2 url=$3 ref=$4 commit=$5 entry=$6 stage current recorded origin
   if [[ -e "$dest" || -L "$dest" ]]; then
     [[ -r "$dest/$entry" ]] || mc_die "$dest exists but does not contain $entry; preserving it"
     if [[ ! -f "$dest/.git/my-configs-owner" ]]; then
-      mc_log "Keep existing $name (not managed by this installer)"
-      return 0
+      if ! mc_can_adopt_repo "$name" "$dest" "$url" "$commit"; then
+        mc_log "Keep existing $name (not managed by this installer)"
+        return 0
+      fi
+      printf '%s\n%s\n' "$url" "$commit" > "$dest/.git/my-configs-owner"
+      mc_log "Adopted existing $name ($ref); setup.sh --update now maintains it"
     fi
     current=$(git -C "$dest" rev-parse HEAD)
     [[ "$current" != "$commit" ]] || return 0

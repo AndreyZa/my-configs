@@ -88,6 +88,37 @@ mc_install_repo unmanaged "$MC_TARGET/unmanaged" "$REMOTE" "$SECOND" "$SECOND" c
 grep -q 'custom framework' "$MC_TARGET/unmanaged/component.zsh"
 pass 'unmanaged framework is never replaced'
 
+# Only an exact, clean checkout of the pin from the same origin is adopted.
+(
+  MC_UPDATE=0
+  ADOPT="$MC_TARGET/adopt"
+  for variant in adoptable edited other-origin oh-my-zsh; do
+    git clone --quiet "$REMOTE" "$ADOPT/$variant"
+  done
+  printf 'local edit\n' >> "$ADOPT/edited/component.zsh"
+  git -C "$ADOPT/other-origin" remote set-url origin https://example.invalid/fork.git
+  mc_install_repo adoptable "$ADOPT/adoptable" "$REMOTE" "$SECOND" "$SECOND" component.zsh >"$TEST_TMP/adopt.log"
+  grep -q '^Adopted existing adoptable' "$TEST_TMP/adopt.log"
+  [[ $(sed -n '2p' "$ADOPT/adoptable/.git/my-configs-owner") == "$SECOND" ]]
+  mc_install_repo adoptable "$ADOPT/adoptable" "$REMOTE" "$FIRST" "$FIRST" component.zsh >/dev/null
+  [[ $(git -C "$ADOPT/adoptable" rev-parse HEAD) == "$SECOND" ]]
+  MC_UPDATE=1
+  mc_install_repo adoptable "$ADOPT/adoptable" "$REMOTE" "$FIRST" "$FIRST" component.zsh
+  [[ $(git -C "$ADOPT/adoptable" rev-parse HEAD) == "$FIRST" ]]
+  for variant in edited other-origin oh-my-zsh; do
+    mc_install_repo "$variant" "$ADOPT/$variant" "$REMOTE" "$SECOND" "$SECOND" component.zsh >"$TEST_TMP/adopt.log"
+    grep -q "^Keep existing $variant" "$TEST_TMP/adopt.log"
+    [[ ! -e "$ADOPT/$variant/.git/my-configs-owner" && $(git -C "$ADOPT/$variant" rev-parse HEAD) == "$SECOND" ]]
+  done
+  grep -q 'local edit' "$ADOPT/edited/component.zsh"
+  # A different revision is never adopted, even when clean.
+  git -C "$ADOPT/edited" checkout --quiet -- component.zsh
+  mc_install_repo edited "$ADOPT/edited" "$REMOTE" "$FIRST" "$FIRST" component.zsh >"$TEST_TMP/adopt.log"
+  grep -q '^Keep existing edited' "$TEST_TMP/adopt.log"
+  [[ ! -e "$ADOPT/edited/.git/my-configs-owner" ]]
+)
+pass 'exact clean pinned checkout is adopted; others and Oh My Zsh are kept'
+
 # Reproduce the macOS missing-fc-cache path without changing PATH or HOME.
 (
   MC_OS=Darwin
