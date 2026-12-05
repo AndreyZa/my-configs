@@ -133,17 +133,49 @@ mc_install_packages() {
   esac
 }
 
-# An existing checkout is taken over only when it already is the reviewed pin:
-# same origin, same commit and no tracked edits. Oh My Zsh is never adopted,
-# because .zshrc turns off its own updater for managed checkouts.
-mc_can_adopt_repo() {
-  local name=$1 dest=$2 url=$3 commit=$4 origin current changes
-  [[ "$name" != oh-my-zsh ]] || return 1
-  [[ ! -L "$dest" && -d "$dest/.git" && ! -L "$dest/.git" ]] || return 1
-  origin=$(git -C "$dest" remote get-url origin 2>/dev/null) || return 1
-  current=$(git -C "$dest" rev-parse HEAD 2>/dev/null) || return 1
-  changes=$(git -C "$dest" status --porcelain --untracked-files=no 2>/dev/null) || return 1
-  [[ "$origin" == "$url" && "$current" == "$commit" && -z "$changes" ]]
+# Compare remotes by host and path: https://host/a/b, https://host/a/b.git/,
+# git@host:a/b.git and ssh://git@host/a/b all name the same repository.
+mc_repo_url_key() {
+  local url=$1
+  case "$url" in
+    *://*) url=${url#*://}; url=${url#*@} ;;
+    *@*:*) url=${url#*@}; url="${url%%:*}/${url#*:}" ;;
+  esac
+  url=${url%/}; url=${url%.git}; url=${url%/}
+  printf '%s\n' "$url" | tr '[:upper:]' '[:lower:]'
+}
+
+# Take over a checkout that someone else cloned from the same repository when
+# it has neither tracked edits nor commits missing upstream. The marker records
+# its current commit, so --update later moves it to the pin like any managed
+# checkout. Oh My Zsh is never adopted, because .zshrc turns off its own updater
+# for managed checkouts. MC_ADOPT_SKIP explains a refusal.
+mc_adopt_repo() {
+  local name=$1 dest=$2 url=$3 commit=$4 origin current changes unpublished=''
+  MC_ADOPT_SKIP=''
+  if [[ "$name" == oh-my-zsh ]]; then MC_ADOPT_SKIP='it updates itself'; return 1; fi
+  if [[ -L "$dest" || ! -d "$dest/.git" || -L "$dest/.git" ]]; then
+    MC_ADOPT_SKIP='not a plain Git checkout'; return 1
+  fi
+  if ! origin=$(git -C "$dest" remote get-url origin 2>/dev/null); then
+    MC_ADOPT_SKIP='no origin remote'; return 1
+  fi
+  if [[ $(mc_repo_url_key "$origin") != $(mc_repo_url_key "$url") ]]; then
+    MC_ADOPT_SKIP="origin is $origin"; return 1
+  fi
+  if ! current=$(git -C "$dest" rev-parse --verify --quiet 'HEAD^{commit}') \
+    || ! changes=$(git -C "$dest" status --porcelain --untracked-files=no 2>/dev/null); then
+    MC_ADOPT_SKIP='Git cannot read the checkout'; return 1
+  fi
+  # The pin itself is upstream; any other commit must be on an origin branch or tag.
+  if [[ "$current" != "$commit" ]] \
+    && ! unpublished=$(git -C "$dest" rev-list --max-count=1 HEAD --not --remotes=origin --tags 2>/dev/null); then
+    MC_ADOPT_SKIP='Git cannot read the checkout'; return 1
+  fi
+  if [[ -n "$changes" ]]; then MC_ADOPT_SKIP='tracked files are modified'; return 1; fi
+  if [[ -n "$unpublished" ]]; then MC_ADOPT_SKIP='HEAD has commits not found upstream'; return 1; fi
+  if [[ "$origin" != "$url" ]]; then git -C "$dest" remote set-url origin "$url"; fi
+  printf '%s\n%s\n' "$url" "$current" > "$dest/.git/my-configs-owner"
 }
 
 mc_install_repo() {
@@ -151,12 +183,11 @@ mc_install_repo() {
   if [[ -e "$dest" || -L "$dest" ]]; then
     [[ -r "$dest/$entry" ]] || mc_die "$dest exists but does not contain $entry; preserving it"
     if [[ ! -f "$dest/.git/my-configs-owner" ]]; then
-      if ! mc_can_adopt_repo "$name" "$dest" "$url" "$commit"; then
-        mc_log "Keep existing $name (not managed by this installer)"
+      if ! mc_adopt_repo "$name" "$dest" "$url" "$commit"; then
+        mc_log "Keep existing $name (not managed by this installer: $MC_ADOPT_SKIP)"
         return 0
       fi
-      printf '%s\n%s\n' "$url" "$commit" > "$dest/.git/my-configs-owner"
-      mc_log "Adopted existing $name ($ref); setup.sh --update now maintains it"
+      mc_log "Adopted existing $name; setup.sh --update now maintains it"
     fi
     current=$(git -C "$dest" rev-parse HEAD)
     [[ "$current" != "$commit" ]] || return 0

@@ -88,36 +88,56 @@ mc_install_repo unmanaged "$MC_TARGET/unmanaged" "$REMOTE" "$SECOND" "$SECOND" c
 grep -q 'custom framework' "$MC_TARGET/unmanaged/component.zsh"
 pass 'unmanaged framework is never replaced'
 
-# Only an exact, clean checkout of the pin from the same origin is adopted.
+# Equivalent spellings of one remote compare equal; other repositories do not.
+for spelling in https://github.com/Zsh-Users/zsh-autosuggestions \
+  https://github.com/zsh-users/zsh-autosuggestions.git/ git@github.com:zsh-users/zsh-autosuggestions.git \
+  ssh://git@github.com/zsh-users/zsh-autosuggestions; do
+  [[ $(mc_repo_url_key "$spelling") == github.com/zsh-users/zsh-autosuggestions ]]
+done
+[[ $(mc_repo_url_key https://github.com/someone/zsh-autosuggestions.git) != github.com/zsh-users/zsh-autosuggestions ]]
+pass 'remote spellings are compared by host and path'
+
+# A clean checkout from the same repository without local commits is adopted,
+# at the pin or at another upstream commit; anything else is kept and explained.
 (
   MC_UPDATE=0
   ADOPT="$MC_TARGET/adopt"
-  for variant in adoptable edited other-origin oh-my-zsh; do
+  for variant in at-pin older edited local-commit other-origin oh-my-zsh; do
     git clone --quiet "$REMOTE" "$ADOPT/$variant"
   done
+  git -C "$ADOPT/at-pin" remote set-url origin "$REMOTE.git/"
+  git -C "$ADOPT/older" -c advice.detachedHead=false checkout --quiet --detach "$FIRST"
   printf 'local edit\n' >> "$ADOPT/edited/component.zsh"
+  printf 'local commit\n' >> "$ADOPT/local-commit/component.zsh"
+  git -C "$ADOPT/local-commit" -c user.name=t -c user.email=t@example.invalid commit --quiet -am local
   git -C "$ADOPT/other-origin" remote set-url origin https://example.invalid/fork.git
-  mc_install_repo adoptable "$ADOPT/adoptable" "$REMOTE" "$SECOND" "$SECOND" component.zsh >"$TEST_TMP/adopt.log"
-  grep -q '^Adopted existing adoptable' "$TEST_TMP/adopt.log"
-  [[ $(sed -n '2p' "$ADOPT/adoptable/.git/my-configs-owner") == "$SECOND" ]]
-  mc_install_repo adoptable "$ADOPT/adoptable" "$REMOTE" "$FIRST" "$FIRST" component.zsh >/dev/null
-  [[ $(git -C "$ADOPT/adoptable" rev-parse HEAD) == "$SECOND" ]]
+
+  mc_install_repo at-pin "$ADOPT/at-pin" "$REMOTE" "$SECOND" "$SECOND" component.zsh >"$TEST_TMP/adopt.log"
+  grep -q '^Adopted existing at-pin' "$TEST_TMP/adopt.log"
+  [[ $(git -C "$ADOPT/at-pin" remote get-url origin) == "$REMOTE" ]]
+  [[ $(sed -n '2p' "$ADOPT/at-pin/.git/my-configs-owner") == "$SECOND" ]]
+
+  mc_install_repo older "$ADOPT/older" "$REMOTE" "$SECOND" "$SECOND" component.zsh >"$TEST_TMP/adopt.log"
+  grep -q '^Adopted existing older' "$TEST_TMP/adopt.log"
+  grep -q '^Keep older; use --update' "$TEST_TMP/adopt.log"
+  [[ $(git -C "$ADOPT/older" rev-parse HEAD) == "$FIRST" ]]
+  [[ $(sed -n '2p' "$ADOPT/older/.git/my-configs-owner") == "$FIRST" ]]
   MC_UPDATE=1
-  mc_install_repo adoptable "$ADOPT/adoptable" "$REMOTE" "$FIRST" "$FIRST" component.zsh
-  [[ $(git -C "$ADOPT/adoptable" rev-parse HEAD) == "$FIRST" ]]
-  for variant in edited other-origin oh-my-zsh; do
+  mc_install_repo older "$ADOPT/older" "$REMOTE" "$SECOND" "$SECOND" component.zsh
+  [[ $(git -C "$ADOPT/older" rev-parse HEAD) == "$SECOND" ]]
+
+  for variant in edited:'tracked files are modified' local-commit:'commits not found upstream' \
+    other-origin:'origin is https://example.invalid/fork.git' oh-my-zsh:'updates itself'; do
+    reason=${variant#*:}; variant=${variant%%:*}
+    before=$(git -C "$ADOPT/$variant" rev-parse HEAD)
     mc_install_repo "$variant" "$ADOPT/$variant" "$REMOTE" "$SECOND" "$SECOND" component.zsh >"$TEST_TMP/adopt.log"
-    grep -q "^Keep existing $variant" "$TEST_TMP/adopt.log"
-    [[ ! -e "$ADOPT/$variant/.git/my-configs-owner" && $(git -C "$ADOPT/$variant" rev-parse HEAD) == "$SECOND" ]]
+    grep -q "^Keep existing $variant (not managed by this installer: .*$reason" "$TEST_TMP/adopt.log"
+    [[ ! -e "$ADOPT/$variant/.git/my-configs-owner" && $(git -C "$ADOPT/$variant" rev-parse HEAD) == "$before" ]]
   done
   grep -q 'local edit' "$ADOPT/edited/component.zsh"
-  # A different revision is never adopted, even when clean.
-  git -C "$ADOPT/edited" checkout --quiet -- component.zsh
-  mc_install_repo edited "$ADOPT/edited" "$REMOTE" "$FIRST" "$FIRST" component.zsh >"$TEST_TMP/adopt.log"
-  grep -q '^Keep existing edited' "$TEST_TMP/adopt.log"
-  [[ ! -e "$ADOPT/edited/.git/my-configs-owner" ]]
+  [[ $(git -C "$ADOPT/other-origin" remote get-url origin) == https://example.invalid/fork.git ]]
 )
-pass 'exact clean pinned checkout is adopted; others and Oh My Zsh are kept'
+pass 'clean upstream checkouts are adopted; edited, diverged, foreign and Oh My Zsh are kept'
 
 # Reproduce the macOS missing-fc-cache path without changing PATH or HOME.
 (
