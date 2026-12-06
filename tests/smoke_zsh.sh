@@ -15,17 +15,20 @@ mkdir -p "$test_dir/minimal" "$test_dir/full/bin" "$test_dir/full/mise/shims"
 env ZDOTDIR="$test_dir/minimal" ZSH="$test_dir/minimal/.oh-my-zsh" \
   ZSH_CUSTOM="$test_dir/minimal/.oh-my-zsh/custom" \
   XDG_CACHE_HOME="$test_dir/minimal/cache" HISTFILE=/dev/null \
-  MISE_DATA_DIR="$test_dir/minimal/mise" MY_CONFIGS_SMOKE_RC="$repo_dir/zshrc" \
+  MISE_DATA_DIR="$test_dir/minimal/mise" KREW_ROOT="$test_dir/minimal/krew" \
+  MY_CONFIGS_SMOKE_RC="$repo_dir/zshrc" \
   "$zsh_bin" -dfc '
     source "$MY_CONFIGS_SMOKE_RC" || exit 1
     [[ "$HISTFILE" == /dev/null && $HISTSIZE == 50000 && $SAVEHIST == 50000 ]] || exit 2
     [[ -z "$ZSH_THEME" && -n "$PROMPT" && ${#plugins} == 0 ]] || exit 3
     unique_path=("${(@u)path}")
     [[ ${#unique_path} == ${#path} ]] || exit 4
+    (( ! ${path[(Ie)$KREW_ROOT/bin]} )) || exit 5
   '
 
 fixture="$test_dir/full"
 mkdir -p "$fixture/.oh-my-zsh/.git"
+mkdir -p "$fixture/krew/bin"
 : > "$fixture/.oh-my-zsh/.git/my-configs-owner"
 for command in git kubectl kubecolor terragrunt fzf; do
   printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/$command"
@@ -101,7 +104,7 @@ chmod +x "$fixture/brew/bin/brew"
 for platform in linux darwin; do
   env ZDOTDIR="$fixture" ZSH="$fixture/.oh-my-zsh" \
     ZSH_CUSTOM="$fixture/.oh-my-zsh/custom" XDG_CACHE_HOME="$fixture/cache" \
-    HISTFILE=/dev/null MISE_DATA_DIR="$fixture/mise" \
+    HISTFILE=/dev/null MISE_DATA_DIR="$fixture/mise" KREW_ROOT="$fixture/krew" \
     PATH="$fixture/bin:$PATH" FZF_DEFAULT_OPTS='--height=40%' \
     MY_CONFIGS_SMOKE_RC="$repo_dir/zshrc" MY_CONFIGS_SMOKE_PLATFORM="$platform" \
     "$zsh_bin" -dfc '
@@ -128,6 +131,7 @@ for platform in linux darwin; do
       [[ $_comps[kubectl] == _kubectl && $_comps[kubecolor] == _kubectl ]] || exit 19
       autoload +X _kubectl || exit 20
       [[ "$(whence -p kubectl)" == "$MISE_DATA_DIR/shims/kubectl" ]] || exit 21
+      (( ${path[(Ie)$KREW_ROOT/bin]} )) || exit 40
       if [[ "$MY_CONFIGS_SMOKE_PLATFORM" == darwin ]]; then
         [[ ${plugins[(Ie)brew]} != 0 ]] || exit 22
         [[ "$(whence -p brew)" == "$HOMEBREW_PREFIX/bin/brew" ]] || exit 23

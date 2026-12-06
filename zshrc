@@ -26,7 +26,9 @@ typeset -U path PATH
     done
   fi
 
+  # krew installs kubectl plugins (kubectl-<name>) into its own bin directory.
   for candidate in "$HOME/.local/bin" "$HOME/bin" "$HOME/go/bin" \
+    "${KREW_ROOT:-$HOME/.krew}/bin" \
     /usr/local/go/bin /usr/local/bin /snap/bin "$HOME/.pulumi/bin"; do
     [[ -d "$candidate" ]] && tool_paths+=("$candidate")
   done
