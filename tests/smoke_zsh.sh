@@ -122,7 +122,7 @@ for platform in linux darwin; do
       [[ "$(bindkey -M viins "^[^F")" == *fzf-file-widget ]] || exit 14
       [[ "$(bindkey "^R")" == *fzf-history-widget ]] || exit 15
       [[ "$(bindkey "^[c")" == *fzf-cd-widget ]] || exit 16
-      [[ $aliases[tg] == terragrunt && $aliases[k] == kubecolor ]] || exit 17
+      [[ $aliases[tg] == terragrunt && $aliases[k] == kubecolor && $aliases[kubectl] == kubecolor ]] || exit 17
       [[ ${+LEGACY_TG_PLUGIN_LOADED} == 0 && ${plugins[(Ie)terragrunt]} == 0 ]] || exit 29
       [[ $aliases[kg] == "kubecolor get" && $aliases[local_probe] == true ]] || exit 18
       [[ $_comps[kubectl] == _kubectl && $_comps[kubecolor] == _kubectl ]] || exit 19
@@ -138,7 +138,8 @@ for platform in linux darwin; do
       unique_path=("${(@u)path}")
       [[ ${#unique_path} == ${#path} && $TEST_FZF_INIT_COUNT == 1 ]] || exit 26
       [[ "$HISTFILE" == /dev/null && $SAVEHIST == 50000 ]] || exit 27
-      (( ! $+functions[update] )) || exit 36
+      # The inherited PATH may already provide a real my-configs-update.
+      (( $+commands[my-configs-update] || ! $+functions[update] )) || exit 36
     '
 done
 

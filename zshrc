@@ -154,7 +154,10 @@ if (( $+commands[kubectl] )); then
     compdef _kubectl kubectl
     if (( $+commands[kubecolor] )); then
       compdef _kubectl kubecolor
+      # Interactive only: scripts keep plain kubectl. kubecolor hands kubectl
+      # plugins the terminal, so interactive ones (kubectl switch) still work.
       alias k='kubecolor'
+      alias kubectl='kubecolor'
     fi
   fi
 fi
