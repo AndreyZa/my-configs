@@ -220,6 +220,7 @@ mkdir -p "$COPY/lib" "$COPY/scripts" "$FORWARD_TARGET"
 cp "$TEST_ROOT/setup.sh" "$COPY/setup.sh"
 cp "$TEST_ROOT/lib/bootstrap.sh" "$COPY/lib/bootstrap.sh"
 cp "$TEST_ROOT/lib/migrate_zshrc.py" "$COPY/lib/migrate_zshrc.py"
+cp "$TEST_ROOT/scripts/update.sh" "$COPY/scripts/update.sh"
 # This test isolates argument forwarding from package availability.
 printf '\nmc_require_commands() { :; }\nmc_install_fzf() { :; }\nmc_install_packages() { echo unexpected-package-install >&2; return 1; }\nmc_install_fonts() { echo unexpected-font-install >&2; return 1; }\n' >> "$COPY/lib/bootstrap.sh"
 printf '# minimal test configuration\n' > "$COPY/zshrc"
@@ -247,6 +248,7 @@ pass '--skip-packages is forwarded to the optional profile'
   cp "$MC_TARGET/.zshrc" "$MC_TARGET/.p10k.zsh"
   mc_sources() { printf 'component|component|%s|%s|%s|component.zsh\n' "$REMOTE" "$SECOND" "$SECOND"; }
   mc_check_fzf() { :; }
+  mc_check_update_command() { :; }
   mc_install_repo component "$MC_TARGET/component" "$REMOTE" "$SECOND" "$SECOND" component.zsh
   mc_check_installation >/dev/null
   cp "$MC_TARGET/component/.git/index" "$TEST_TMP/doctor-index-before"
@@ -315,6 +317,34 @@ fi
   assert_same "$TEST_TMP/good-fzf" "$MC_TARGET/.local/share/my-configs/bin/fzf"
 )
 pass 'managed fzf is verified, idempotent and preserves edits or failed updates'
+
+# The update command links to this checkout; reruns leave the link untouched.
+(
+  MC_TARGET="$TEST_TMP/update-target"
+  command_path="$MC_TARGET/.local/share/my-configs/bin/my-configs-update"
+  if mc_check_update_command >"$TEST_TMP/update-check.log" 2>&1; then exit 1; fi
+  grep -q 'Missing update command' "$TEST_TMP/update-check.log"
+  mc_install_update_command >/dev/null
+  [[ -L "$command_path" && "$(readlink "$command_path")" == "$TEST_ROOT/scripts/update.sh" ]]
+  mc_check_update_command
+  python3 "$TEST_ROOT/tests/snapshot_tree.py" capture "$MC_TARGET" "$TEST_TMP/update-before.json"
+  [[ -z "$(mc_install_update_command)" ]]
+  python3 "$TEST_ROOT/tests/snapshot_tree.py" check "$MC_TARGET" "$TEST_TMP/update-before.json"
+  # A link from another checkout is repointed to this one.
+  ln -sfn "$TEST_TMP/old-checkout/scripts/update.sh" "$command_path"
+  mc_install_update_command >/dev/null
+  [[ "$(readlink "$command_path")" == "$TEST_ROOT/scripts/update.sh" ]]
+  # Anything else under that name belongs to the user.
+  ln -sfn /bin/true "$command_path"
+  mc_install_update_command 2>"$TEST_TMP/update-foreign.log"
+  [[ "$(readlink "$command_path")" == /bin/true ]]
+  rm "$command_path"
+  printf '#!/bin/sh\n' > "$command_path"
+  mc_install_update_command 2>"$TEST_TMP/update-file.log"
+  [[ ! -L "$command_path" && "$(cat "$command_path")" == '#!/bin/sh' ]]
+  grep -q 'Preserving unexpected update command' "$TEST_TMP/update-file.log"
+)
+pass 'update command is linked, idempotent, follows the checkout and preserves foreign files'
 
 
 # Default package installation never refreshes or upgrades a complete system.
@@ -558,6 +588,7 @@ pass 'atomic copy replaces a directory symlink without entering its target'
   printf '# new candidate\n' > "$MC_TARGET/.zshrc.my-configs-new"
   mc_sources() { :; }
   mc_check_fzf() { :; }
+  mc_check_update_command() { :; }
   if mc_check_installation >"$TEST_TMP/pending-check.log" 2>&1; then exit 1; fi
   grep -q 'prepared but not activated' "$TEST_TMP/pending-check.log"
   mc_install_config "$TEST_TMP/activation-source" "$MC_TARGET/.zshrc" zshrc

@@ -11,6 +11,8 @@ export XDG_CACHE_HOME="$target/.cache"
 cd "$fixture"
 "$BASH" "$repo/setup.sh" --skip-packages --no-chsh --target-dir "$target"
 "$BASH" "$repo/setup.sh" --check --target-dir "$target"
+[[ "$(readlink "$target/.local/share/my-configs/bin/my-configs-update")" == "$repo/scripts/update.sh" ]]
+"$target/.local/share/my-configs/bin/my-configs-update" --help >/dev/null
 
 printf '%s\n' 'local user plugin' > "$target/.oh-my-zsh/custom/keep-user-file"
 printf '%s\n' '# local aliases are preserved' > "$target/.zshrc.local"

@@ -630,6 +630,38 @@ mc_check_fzf() {
   fi
 }
 
+# The shell's update command links to this checkout's script, so a pulled
+# repository takes effect at once and the script finds devops.sh beside it.
+mc_update_command_path() { printf '%s\n' "$MC_TARGET/.local/share/my-configs/bin/my-configs-update"; }
+
+mc_install_update_command() {
+  local source dest current
+  source="$(cd "$MC_LIBRARY_DIR/.." && pwd)/scripts/update.sh"
+  dest=$(mc_update_command_path)
+  [[ -f "$source" ]] || mc_die "Missing repository script: $source"
+  if [[ -L "$dest" ]]; then
+    current=$(readlink "$dest")
+    [[ "$current" != "$source" ]] || return 0
+    # Repoint only a link from another my-configs checkout.
+    if [[ "$current" != */scripts/update.sh ]]; then
+      mc_warn "Preserving unexpected update command: $dest -> $current"; return 0
+    fi
+  elif [[ -e "$dest" ]]; then
+    mc_warn "Preserving unexpected update command: $dest"; return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  ln -sfn "$source" "$dest"
+  mc_log "Installed the update command: $dest -> $source"
+}
+
+mc_check_update_command() {
+  local dest
+  dest=$(mc_update_command_path)
+  [[ -f "$dest" && -x "$dest" ]] && return 0
+  mc_warn "Missing update command: $dest"
+  return 1
+}
+
 mc_install_fonts() {
   local font_dir style blob filename encoded manifest cache_digest cache_marker marker_tmp
   local changed=0
@@ -717,6 +749,7 @@ mc_check_installation() {
     if ! command -v "$name" >/dev/null 2>&1; then mc_warn "Missing command: $name"; missing=1; fi
   done
   mc_check_fzf || missing=1
+  mc_check_update_command || missing=1
   while IFS='|' read -r name relative url ref commit entry; do
     if [[ ! -r "$MC_TARGET/$relative/$entry" ]]; then
       mc_warn "Missing component: $name"; missing=1

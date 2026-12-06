@@ -89,6 +89,7 @@ if (( ! MC_SKIP_PACKAGES )); then mc_install_packages; fi
 mc_require_commands git curl zsh tar python3
 mkdir -p "$MC_TARGET" "$MC_STATE/templates"
 mc_install_fzf
+mc_install_update_command
 export PATH="$MC_TARGET/.local/share/my-configs/bin:$PATH"
 mc_require_commands fzf
 while IFS='|' read -r name relative url ref commit entry; do

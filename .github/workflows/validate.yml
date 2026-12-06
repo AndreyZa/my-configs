@@ -42,14 +42,15 @@ jobs:
           brew install zsh git curl python shellcheck
       - name: Static checks
         run: |
-          for script in setup.sh lib/bootstrap.sh scripts/devops.sh tests/*.sh; do /bin/bash -n "$script"; done
+          for script in setup.sh lib/bootstrap.sh scripts/*.sh tests/*.sh; do /bin/bash -n "$script"; done
           for script in zshrc p10k.zsh; do zsh -n "$script"; done
-          shellcheck -x setup.sh lib/bootstrap.sh scripts/devops.sh tests/*.sh
+          shellcheck -x setup.sh lib/bootstrap.sh scripts/*.sh tests/*.sh
       - name: Regression checks
         run: |
           /bin/bash tests/test_bootstrap.sh
           python3 tests/test_migration.py
           /bin/bash tests/test_devops.sh
+          /bin/bash tests/test_update.sh
           /bin/bash tests/smoke_zsh.sh
       - name: Real installation and repeatability
         run: /bin/bash tests/integration.sh

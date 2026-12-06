@@ -167,6 +167,10 @@ if (( $+commands[python3] )); then
   alias python='python3'
 fi
 (( ! $+commands[pip3] )) || alias pip='pip3'
+# OS packages, then mise tools: scripts/update.sh (see my-configs-update --help).
+if (( $+commands[my-configs-update] && ! $+aliases[update] && ! $+functions[update] )); then
+  update() { my-configs-update "$@"; }
+fi
 if [[ -z ${EDITOR:-} ]]; then
   if (( $+commands[nano] )); then
     export EDITOR=nano

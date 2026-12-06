@@ -138,6 +138,7 @@ for platform in linux darwin; do
       unique_path=("${(@u)path}")
       [[ ${#unique_path} == ${#path} && $TEST_FZF_INIT_COUNT == 1 ]] || exit 26
       [[ "$HISTFILE" == /dev/null && $SAVEHIST == 50000 ]] || exit 27
+      (( ! $+functions[update] )) || exit 36
     '
 done
 
@@ -150,6 +151,8 @@ mkdir -p "$managed_bin"
   printf 'ZSH\n'
 } > "$managed_bin/fzf"
 chmod +x "$managed_bin/fzf"
+printf '#!/bin/sh\nprintf "managed update %%s\\n" "$*"\n' > "$managed_bin/my-configs-update"
+chmod +x "$managed_bin/my-configs-update"
 env ZDOTDIR="$fixture" ZSH="$fixture/.oh-my-zsh" \
   ZSH_CUSTOM="$fixture/.oh-my-zsh/custom" XDG_CACHE_HOME="$fixture/cache" \
   HISTFILE=/dev/null MISE_DATA_DIR="$fixture/mise" PATH="$fixture/bin:$PATH" \
@@ -161,6 +164,18 @@ env ZDOTDIR="$fixture" ZSH="$fixture/.oh-my-zsh" \
     [[ "$(bindkey -M emacs "^[^F")" == *fzf-file-widget ]] || exit 33
     source "$MY_CONFIGS_SMOKE_RC" || exit 34
     [[ $TEST_FZF_INIT_COUNT == 1 ]] || exit 35
+    [[ "$(update --skip-packages)" == "managed update --skip-packages" ]] || exit 37
+  '
+
+# A personal update in ~/.zshrc.local takes precedence over the managed one.
+printf 'unalias update 2>/dev/null\nupdate() { print local update; }\n' >> "$fixture/.zshrc.local"
+env ZDOTDIR="$fixture" ZSH="$fixture/.oh-my-zsh" \
+  ZSH_CUSTOM="$fixture/.oh-my-zsh/custom" XDG_CACHE_HOME="$fixture/cache" \
+  HISTFILE=/dev/null MISE_DATA_DIR="$fixture/mise" PATH="$fixture/bin:$PATH" \
+  FZF_BASE="$fixture/fzf" MY_CONFIGS_SMOKE_RC="$repo_dir/zshrc" \
+  "$zsh_bin" -dfc '
+    source "$MY_CONFIGS_SMOKE_RC" || exit 38
+    [[ "$(update)" == "local update" ]] || exit 39
   '
 
 printf 'Portable zsh configuration smoke checks passed.\n'
