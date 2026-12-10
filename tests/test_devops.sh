@@ -57,6 +57,10 @@ def names(tool):
         return ['krew', 'kubectl-krew']
     if tool == 'uv':
         return ['uv', 'uvx']
+    if tool == 'pulumi':
+        # Release 2.0.0 drops a command that 1.0.0 shipped.
+        dropped = ['pulumi-language-yaml'] if read_tools()[tool].startswith('1.') else []
+        return ['pulumi', 'pulumi-language-go'] + dropped
     return [tool]
 
 def location(name):
@@ -64,6 +68,8 @@ def location(name):
         tool = 'pipx:' + name
     elif name == 'kubectl-krew':
         tool = 'krew'
+    elif name.startswith('pulumi-'):
+        tool = 'pulumi'
     else:
         tool = 'pipx:ansible-core' if name.startswith('ansible') else ('uv' if name == 'uvx' else name)
     value = read_tools()[tool]
@@ -152,11 +158,13 @@ elif args[0] == 'install':
         if os.environ.get('FAKE_INSTALL_FAIL') == '1':
             sys.exit(7)
 elif args[0] == 'reshim':
-    for tool in read_tools():
-        for name in names(tool):
-            if location(name).exists():
-                create_shim(name)
+    # Like mise, cover every installed version, not only the selected one.
+    for executable in (data / 'installs').glob('*/*/bin/*'):
+        create_shim(executable.name)
 elif args[0] == 'which':
+    if not location(args[1]).exists():
+        print('mise ERROR ' + args[1] + ' is a mise bin however it is not currently active.', file=sys.stderr)
+        sys.exit(1)
     print(location(args[1]))
 else:
     raise RuntimeError('Unexpected mise invocation: ' + repr(args))
@@ -389,6 +397,19 @@ grep -q '^"terraform" = "1.0.0"$' "$update_profile" || fail '404 replaced the wo
 grep -q '^"terragrunt" = "2.0.0"$' "$update_profile" || fail '404 rolled back a successful later update'
 [ -x "$old_terraform" ] || fail '404 destroyed the previous Terraform executable'
 run_profile --check > "$FIXTURE/output"
+
+# A command dropped by a new release lives on only in the old version, which
+# "mise prune" removes together with its shim. The profile must not expect it.
+TARGET="$FIXTURE/dropped-command"
+run_profile > "$FIXTURE/output"
+dropped_manifest="$TARGET/.local/state/my-configs/devops-executables.tsv"
+grep -q '^shim:pulumi-language-yaml	' "$dropped_manifest" || fail 'auxiliary command was not recorded'
+FAKE_LATEST_VERSION=2.0.0 run_profile --update > "$FIXTURE/output"
+grep -q '^shim:pulumi-language-go	' "$dropped_manifest" || fail 'update lost a current auxiliary command'
+if grep -q '^shim:pulumi-language-yaml	' "$dropped_manifest"; then fail 'update recorded a command of the old version'; fi
+rm -rf "$TARGET"/.local/share/mise/installs/*/1.0.0
+rm -f "$TARGET/.local/share/mise/shims/pulumi-language-yaml"
+run_profile --check > "$FIXTURE/output" || fail 'pruning the old version broke the profile'
 
 # Without uv, do not enter Python tool installation or retry it indefinitely.
 TARGET="$FIXTURE/http404-uv"

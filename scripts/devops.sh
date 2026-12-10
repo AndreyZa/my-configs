@@ -467,6 +467,9 @@ for shim in "$ACTIVE_SHIMS_DIR"/*; do
   name=${shim##*/}
   tool=$(shim_tool "$name") || continue
   contains_tool "$READY_TOOLS" "$tool" || continue
+  # reshim covers every installed version. Skip commands that only an old one
+  # has: "mise prune" removes them later, and --check would then fail.
+  mise_run which "$name" >/dev/null 2>&1 || continue
   identity=$(shim_signature "$shim")
   if [ "$identity" != "$(shim_signature "$DATA_DIR/shims/$name" 2>/dev/null || true)" ]; then
     cp -pP "$shim" "$DATA_DIR/shims/.$name.my-configs-$$"
