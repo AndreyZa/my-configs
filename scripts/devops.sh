@@ -13,10 +13,10 @@ usage() {
 Usage: bash scripts/devops.sh [--check] [--update] [--target-dir DIR] [--skip-packages]
                               [--kubectl-track X.Y|latest]
 
-Install kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible, ansible-lint,
-yamllint, GitHub CLI, Vault, k9s, kubectx/kubens, Pulumi, crane, ShellCheck and
-kubeconform through mise. Ansible, ansible-lint and yamllint use their own
-uv-managed Python 3.14, without changing the system Python.
+Install kubectl, Helm, kubecolor, krew, Terraform, Terragrunt, Ansible,
+ansible-lint, yamllint, GitHub CLI, Vault, k9s, kubectx/kubens, Pulumi, crane,
+ShellCheck and kubeconform through mise. Ansible, ansible-lint and yamllint use
+their own uv-managed Python 3.14, without changing the system Python.
 --check          Check the profile, shims and real tool executables; no writes/network.
 --update         Resolve current stable releases and save their exact versions.
 --target-dir DIR Store this profile and its tool data beneath DIR (default: home).
@@ -61,9 +61,10 @@ EXECUTABLES="$STATE_DIR/devops-executables.tsv"
 KUBECTL_TRACK_FILE="$STATE_DIR/devops-kubectl-track"
 # Plain binaries share one rule: the command and the mise tool have one name.
 PLAIN_TOOLS=(gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform)
-COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook ansible-lint yamllint uv "${PLAIN_TOOLS[@]}")
-TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' uv "${PLAIN_TOOLS[@]}")
-TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' "${PLAIN_TOOLS[@]}")
+# krew is run as "kubectl krew", so the command that matters is kubectl-krew.
+COMMANDS=(kubectl helm kubecolor kubectl-krew terraform terragrunt ansible ansible-playbook ansible-lint yamllint uv "${PLAIN_TOOLS[@]}")
+TOOL_IDS=(kubectl helm kubecolor krew terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' uv "${PLAIN_TOOLS[@]}")
+TOOLS=(kubectl helm kubecolor krew terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' "${PLAIN_TOOLS[@]}")
 if [ -n "$KUBECTL_TRACK_OPTION" ]; then KUBECTL_TRACK=$KUBECTL_TRACK_OPTION
 elif [ -f "$KUBECTL_TRACK_FILE" ]; then KUBECTL_TRACK=$(cat "$KUBECTL_TRACK_FILE")
 else KUBECTL_TRACK=latest
@@ -82,6 +83,8 @@ for tool in "${TOOLS[@]}"; do LATEST+=("$(tool_spec "$tool")"); done
 # warning (ansible/ansible#88014). Drop the pin once a fixed ansible-core ships.
 ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51 --with hvac --with netaddr --with jmespath --with kubernetes'
 YAMLLINT_PYTHON_ARGS='--python 3.14'
+# Older mise installs krew without the kubectl-krew command.
+MISE_MINIMUM=2026.12.6
 
 log() { printf 'devops: %s\n' "$*"; }
 die() { printf 'devops: %s\n' "$*" >&2; exit 1; }
@@ -254,6 +257,17 @@ mise_run() {
     UV_CACHE_DIR="$CACHE_DIR/uv" UV_PYTHON_DOWNLOADS=automatic \
     "$MISE_BIN" "$@")
 }
+version_at_least() {
+  awk -v have="$1" -v want="$2" 'BEGIN {
+    split(have, h, "."); split(want, w, ".")
+    for (i = 1; i <= 3; i++) if (h[i] + 0 != w[i] + 0) exit (h[i] + 0 < w[i] + 0)
+  }'
+}
+# Check before installing anything: a newer mise would not complete a krew that
+# an older one has already installed.
+mise_version=$(mise_run --version | awk 'NR == 1 {print $1}')
+version_at_least "$mise_version" "$MISE_MINIMUM" \
+  || die "mise $mise_version is too old, $MISE_MINIMUM or newer is required; update it with APT/Homebrew and rerun"
 # Each tool is processed independently. Only an unambiguous final mise HTTP
 # 404 is optional: integrity failures and every other error still stop the run.
 READY_TOOLS='|'
@@ -318,6 +332,7 @@ shim_tool() {
   case "$1" in
     kubectl|helm|kubecolor|terraform|terragrunt|uv) printf '%s\n' "$1" ;;
     gh|vault|k9s|kubectx|kubens|pulumi|crane|shellcheck|kubeconform) printf '%s\n' "$1" ;;
+    krew|kubectl-krew) printf 'krew\n' ;;
     uvx) printf 'uv\n' ;;
     # Language hosts ship in the Pulumi archive next to the CLI.
     pulumi-*) printf 'pulumi\n' ;;

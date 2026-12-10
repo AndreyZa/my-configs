@@ -52,6 +52,8 @@ fi
 "$MISE_DATA_DIR/shims/helm" version --short
 # kubecolor forwards kubectl arguments; exercise it with the managed kubectl.
 "$MISE_DATA_DIR/shims/kubecolor" version --client
+# kubectl finds krew as a plugin through the shims directory in PATH.
+KREW_ROOT="$fixture/krew" "$MISE_DATA_DIR/shims/kubectl" krew version
 "$MISE_DATA_DIR/shims/terraform" version
 "$MISE_DATA_DIR/shims/terragrunt" --version
 "$MISE_DATA_DIR/shims/ansible" --version
@@ -116,7 +118,7 @@ if "$BASH" "$repo/scripts/devops.sh" --check --target-dir "$target" > "$fixture/
 fi
 test ! -e "$MISE_DATA_DIR/shims/terraform"
 test ! -L "$MISE_DATA_DIR/shims/terraform"
-for command in kubectl helm kubecolor terragrunt ansible ansible-lint yamllint; do
+for command in kubectl helm kubecolor kubectl-krew terragrunt ansible ansible-lint yamllint; do
   test -x "$MISE_DATA_DIR/shims/$command"
 done
 "$MISE_DATA_DIR/shims/kubectl" version --client

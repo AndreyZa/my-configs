@@ -53,6 +53,8 @@ def names(tool):
         return ['ansible-lint']
     if tool == 'pipx:yamllint':
         return ['yamllint']
+    if tool == 'krew':
+        return ['krew', 'kubectl-krew']
     if tool == 'uv':
         return ['uv', 'uvx']
     return [tool]
@@ -60,6 +62,8 @@ def names(tool):
 def location(name):
     if name in ('ansible-lint', 'yamllint'):
         tool = 'pipx:' + name
+    elif name == 'kubectl-krew':
+        tool = 'krew'
     else:
         tool = 'pipx:ansible-core' if name.startswith('ansible') else ('uv' if name == 'uvx' else name)
     value = read_tools()[tool]
@@ -92,7 +96,9 @@ def create_shim(name):
         destination.unlink()
     destination.symlink_to(os.environ['FAKE_MISE_REAL'])
 
-if args[0] == 'latest':
+if args[0] == '--version':
+    print(os.environ.get('FAKE_MISE_VERSION', '2026.12.6') + ' linux-x64 (2026-12-09)')
+elif args[0] == 'latest':
     fail_requested(args[1].split('@')[0], 'latest')
     print(os.environ.get('FAKE_LATEST_VERSION', '1.0.0'))
 elif args[:2] == ['config', 'get']:
@@ -165,6 +171,7 @@ run_profile() {
     FAKE_LATEST_VERSION="${FAKE_LATEST_VERSION:-1.0.0}" FAKE_PYTHON="$PYTHON_BIN" \
     FAKE_FAIL_TOOL="${FAKE_FAIL_TOOL:-}" FAKE_FAILURE_KIND="${FAKE_FAILURE_KIND:-404}" \
     FAKE_FAILURE_PHASE="${FAKE_FAILURE_PHASE:-install}" FAKE_NONEXEC_TOOL="${FAKE_NONEXEC_TOOL:-}" \
+    FAKE_MISE_VERSION="${FAKE_MISE_VERSION:-2026.12.6}" \
     FAKE_MISE_MODEL="$FIXTURE/mise-model.py" FAKE_MISE_REAL="$BIN/mise" \
     FAKE_LIVE_PROFILE="$TARGET/.config/mise/conf.d/my-configs-devops.toml" \
     "$BASH_BIN" "$ROOT/scripts/devops.sh" --target-dir "$TARGET" --skip-packages "$@"
@@ -187,6 +194,18 @@ PY
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'missing profile check succeeded'; fi
 [ ! -e "$TARGET" ] || fail '--check created target'
 [ ! -s "$LOG" ] || fail '--check executed mise'
+
+# An older mise would leave krew without kubectl-krew: stop before installing.
+for old_version in 2026.12.5 2026.9.30 2025.12.6; do
+  if FAKE_MISE_VERSION=$old_version run_profile > "$FIXTURE/output" 2>&1; then fail "mise $old_version accepted"; fi
+  grep -q "mise $old_version is too old" "$FIXTURE/output" || fail 'old mise was not explained'
+done
+if grep -Eq '^(install|latest) ' "$LOG"; then fail 'old mise resolved or installed tools'; fi
+[ ! -e "$TARGET" ] || fail 'old mise created target'
+for new_version in 2026.12.10 2027.1.0; do
+  TARGET="$FIXTURE/mise-$new_version"
+  FAKE_MISE_VERSION=$new_version run_profile > "$FIXTURE/output" 2>&1 || fail "mise $new_version rejected"
+done
 
 # A partial first install must not expose shims or replace existing commands.
 for failed_case in fresh existing; do
@@ -222,6 +241,9 @@ grep -q '^exe:ansible-lint	.*/pipx-ansible-lint/' "$TARGET/.local/state/my-confi
 [ "$(readlink "$TARGET/.local/share/mise/shims/yamllint")" = "$BIN/mise" ] || fail 'yamllint shim missing'
 grep -q '^"pipx:yamllint" = .*uvx_args = "--python 3.14"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml" \
   || fail 'yamllint did not get its own isolated Python'
+[ "$(readlink "$TARGET/.local/share/mise/shims/kubectl-krew")" = "$BIN/mise" ] || fail 'kubectl-krew shim missing'
+grep -q '^exe:kubectl-krew	.*/installs/krew/' "$TARGET/.local/state/my-configs/devops-executables.tsv" \
+  || fail 'kubectl-krew resolved to the wrong tool'
 if grep -q 'tools\."' "$LOG"; then fail 'quoted CLI tool key was used'; fi
 PROFILE="$TARGET/.config/mise/conf.d/my-configs-devops.toml"
 MANIFEST="$TARGET/.local/state/my-configs/devops-executables.tsv"
@@ -310,7 +332,7 @@ FAKE_FAIL_TOOL=terraform run_profile > "$FIXTURE/output" 2>&1
 grep -q 'WARNING: terraform: HTTP 404' "$FIXTURE/output" || fail '404 warning missing'
 [ ! -e "$TARGET/.local/share/mise/shims/terraform" ] || fail '404 exposed a broken Terraform shim'
 if grep -q '^"terraform"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml"; then fail 'unavailable tool stayed selected'; fi
-for name in kubectl helm kubecolor terragrunt uv ansible ansible-playbook ansible-lint yamllint; do
+for name in kubectl helm kubecolor kubectl-krew terragrunt uv ansible ansible-playbook ansible-lint yamllint; do
   [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "404 prevented $name installation"
 done
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'partial profile reported healthy'; fi
