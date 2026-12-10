@@ -27,7 +27,7 @@ assert Path(os.environ['MISE_CONFIG_DIR']) != Path(os.environ['FAKE_LIVE_PROFILE
 def read_tools():
     tools = {}
     for line in profile.read_text().splitlines():
-        match = re.match(r'^("[^"]+"|[\w:-]+)\s*=\s*(.*)$', line)
+        match = re.match(r'^("[^"]+"|[\w:/-]+)\s*=\s*(.*)$', line)
         if not match:
             continue
         name = match[1].strip('"')
@@ -42,7 +42,7 @@ def parse_key(key):
     # mise 2026.8.x interprets embedded CLI quotes as part of the tool name.
     # Reject that spelling instead of silently normalizing it in this model.
     assert '"' not in key, 'Quoted CLI key breaks older mise: ' + key
-    match = re.fullmatch(r'tools\.([\w:-]+)(?:\.(\w+))?', key)
+    match = re.fullmatch(r'tools\.([\w:/-]+)(?:\.(\w+))?', key)
     assert match, key
     return match[1], match[2]
 
@@ -51,8 +51,10 @@ def names(tool):
         return ['ansible', 'ansible-playbook', 'ansible-galaxy', 'ansible-vault']
     if tool == 'pipx:ansible-lint':
         return ['ansible-lint']
-    if tool == 'pipx:yamllint':
-        return ['yamllint']
+    if tool in ('pipx:yamllint', 'pipx:pre-commit'):
+        return [tool.split(':')[1]]
+    if tool == 'github:mirceanton/kubectl-switch':
+        return ['kubectl-switch']
     if tool == 'krew':
         return ['krew', 'kubectl-krew']
     if tool == 'uv':
@@ -64,17 +66,19 @@ def names(tool):
     return [tool]
 
 def location(name):
-    if name in ('ansible-lint', 'yamllint'):
+    if name in ('ansible-lint', 'yamllint', 'pre-commit'):
         tool = 'pipx:' + name
     elif name == 'kubectl-krew':
         tool = 'krew'
+    elif name == 'kubectl-switch':
+        tool = 'github:mirceanton/kubectl-switch'
     elif name.startswith('pulumi-'):
         tool = 'pulumi'
     else:
         tool = 'pipx:ansible-core' if name.startswith('ansible') else ('uv' if name == 'uvx' else name)
     value = read_tools()[tool]
     version = value['version'] if isinstance(value, dict) else value
-    return data / 'installs' / tool.replace(':', '-') / version / 'bin' / name
+    return data / 'installs' / re.sub('[:/]', '-', tool) / version / 'bin' / name
 
 def fail_requested(tool, phase):
     if os.environ.get('FAKE_FAIL_TOOL') != tool or os.environ.get('FAKE_FAILURE_PHASE', 'install') != phase:
@@ -249,9 +253,15 @@ grep -q '^exe:ansible-lint	.*/pipx-ansible-lint/' "$TARGET/.local/state/my-confi
 [ "$(readlink "$TARGET/.local/share/mise/shims/yamllint")" = "$BIN/mise" ] || fail 'yamllint shim missing'
 grep -q '^"pipx:yamllint" = .*uvx_args = "--python 3.14"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml" \
   || fail 'yamllint did not get its own isolated Python'
+[ "$(readlink "$TARGET/.local/share/mise/shims/pre-commit")" = "$BIN/mise" ] || fail 'pre-commit shim missing'
+grep -q '^"pipx:pre-commit" = .*uvx_args = "--python 3.14"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml" \
+  || fail 'pre-commit did not get its own isolated Python'
 [ "$(readlink "$TARGET/.local/share/mise/shims/kubectl-krew")" = "$BIN/mise" ] || fail 'kubectl-krew shim missing'
 grep -q '^exe:kubectl-krew	.*/installs/krew/' "$TARGET/.local/state/my-configs/devops-executables.tsv" \
   || fail 'kubectl-krew resolved to the wrong tool'
+[ "$(readlink "$TARGET/.local/share/mise/shims/kubectl-switch")" = "$BIN/mise" ] || fail 'kubectl-switch shim missing'
+grep -q '^exe:kubectl-switch	.*/installs/github-mirceanton-kubectl-switch/' "$TARGET/.local/state/my-configs/devops-executables.tsv" \
+  || fail 'kubectl-switch resolved to the wrong tool'
 if grep -q 'tools\."' "$LOG"; then fail 'quoted CLI tool key was used'; fi
 PROFILE="$TARGET/.config/mise/conf.d/my-configs-devops.toml"
 MANIFEST="$TARGET/.local/state/my-configs/devops-executables.tsv"
@@ -340,7 +350,7 @@ FAKE_FAIL_TOOL=terraform run_profile > "$FIXTURE/output" 2>&1
 grep -q 'WARNING: terraform: HTTP 404' "$FIXTURE/output" || fail '404 warning missing'
 [ ! -e "$TARGET/.local/share/mise/shims/terraform" ] || fail '404 exposed a broken Terraform shim'
 if grep -q '^"terraform"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml"; then fail 'unavailable tool stayed selected'; fi
-for name in kubectl helm kubecolor kubectl-krew terragrunt uv ansible ansible-playbook ansible-lint yamllint; do
+for name in kubectl helm kubecolor kubectl-krew kubectl-switch terragrunt uv ansible ansible-playbook ansible-lint yamllint pre-commit; do
   [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "404 prevented $name installation"
 done
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'partial profile reported healthy'; fi
@@ -420,11 +430,12 @@ if grep -E '^(install|latest) .*pipx:' "$LOG" >/dev/null; then fail 'Python tool
 [ ! -e "$TARGET/.local/share/mise/shims/ansible" ] || fail 'Ansible shim published without uv'
 [ ! -e "$TARGET/.local/share/mise/shims/ansible-lint" ] || fail 'ansible-lint shim published without uv'
 [ ! -e "$TARGET/.local/share/mise/shims/yamllint" ] || fail 'yamllint shim published without uv'
+[ ! -e "$TARGET/.local/share/mise/shims/pre-commit" ] || fail 'pre-commit shim published without uv'
 [ -x "$TARGET/.local/share/mise/shims/terraform" ] || fail 'uv failure stopped independent tools'
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'missing uv/Ansible reported healthy'; fi
 : > "$LOG"
 run_profile > "$FIXTURE/output"
-[ "$(grep -c '^install ' "$LOG")" -eq 4 ] || fail 'uv recovery reinstalled independent tools'
+[ "$(grep -c '^install ' "$LOG")" -eq 5 ] || fail 'uv recovery reinstalled independent tools'
 run_profile --check > "$FIXTURE/output"
 
 # Changed uv options for the same version must rebuild that Python environment.
@@ -444,7 +455,7 @@ run_profile --check > "$FIXTURE/output"
 # kubectl can follow a cluster's minor version; the choice persists across runs.
 TARGET="$FIXTURE/kubectl-track"
 run_profile > "$FIXTURE/output"
-for name in gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform; do
+for name in gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform tflint; do
   [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "$name shim missing"
 done
 track_file="$TARGET/.local/state/my-configs/devops-kubectl-track"

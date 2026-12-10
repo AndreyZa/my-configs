@@ -13,10 +13,11 @@ usage() {
 Usage: bash scripts/devops.sh [--check] [--update] [--target-dir DIR] [--skip-packages]
                               [--kubectl-track X.Y|latest]
 
-Install kubectl, Helm, kubecolor, krew, Terraform, Terragrunt, Ansible,
-ansible-lint, yamllint, GitHub CLI, Vault, k9s, kubectx/kubens, Pulumi, crane,
-ShellCheck and kubeconform through mise. Ansible, ansible-lint and yamllint use
-their own uv-managed Python 3.14, without changing the system Python.
+Install kubectl, Helm, kubecolor, krew, kubectl-switch, Terraform, Terragrunt,
+TFLint, Ansible, ansible-lint, yamllint, pre-commit, GitHub CLI, Vault, k9s,
+kubectx/kubens, Pulumi, crane, ShellCheck and kubeconform through mise. Ansible,
+ansible-lint, yamllint and pre-commit use their own uv-managed Python 3.14,
+without changing the system Python.
 --check          Check the profile, shims and real tool executables; no writes/network.
 --update         Resolve current stable releases and save their exact versions.
 --target-dir DIR Store this profile and its tool data beneath DIR (default: home).
@@ -60,11 +61,11 @@ STAMP="$STATE_DIR/devops-profile.sha256"
 EXECUTABLES="$STATE_DIR/devops-executables.tsv"
 KUBECTL_TRACK_FILE="$STATE_DIR/devops-kubectl-track"
 # Plain binaries share one rule: the command and the mise tool have one name.
-PLAIN_TOOLS=(gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform)
+PLAIN_TOOLS=(gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform tflint)
 # krew is run as "kubectl krew", so the command that matters is kubectl-krew.
-COMMANDS=(kubectl helm kubecolor kubectl-krew terraform terragrunt ansible ansible-playbook ansible-lint yamllint uv "${PLAIN_TOOLS[@]}")
-TOOL_IDS=(kubectl helm kubecolor krew terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' uv "${PLAIN_TOOLS[@]}")
-TOOLS=(kubectl helm kubecolor krew terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' "${PLAIN_TOOLS[@]}")
+COMMANDS=(kubectl helm kubecolor kubectl-krew kubectl-switch terraform terragrunt ansible ansible-playbook ansible-lint yamllint pre-commit uv "${PLAIN_TOOLS[@]}")
+TOOL_IDS=(kubectl helm kubecolor krew 'github:mirceanton/kubectl-switch' terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' 'pipx:pre-commit' uv "${PLAIN_TOOLS[@]}")
+TOOLS=(kubectl helm kubecolor krew 'github:mirceanton/kubectl-switch' terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' 'pipx:pre-commit' "${PLAIN_TOOLS[@]}")
 if [ -n "$KUBECTL_TRACK_OPTION" ]; then KUBECTL_TRACK=$KUBECTL_TRACK_OPTION
 elif [ -f "$KUBECTL_TRACK_FILE" ]; then KUBECTL_TRACK=$(cat "$KUBECTL_TRACK_FILE")
 else KUBECTL_TRACK=latest
@@ -82,7 +83,8 @@ for tool in "${TOOLS[@]}"; do LATEST+=("$(tool_spec "$tool")"); done
 # cryptography 51 makes every ansible-core command print a DSA deprecation
 # warning (ansible/ansible#88014). Drop the pin once a fixed ansible-core ships.
 ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51 --with hvac --with netaddr --with jmespath --with kubernetes'
-YAMLLINT_PYTHON_ARGS='--python 3.14'
+# Python tools that need no extra libraries.
+PYTHON_ARGS='--python 3.14'
 # Older mise installs krew without the kubectl-krew command.
 MISE_MINIMUM=2026.12.6
 
@@ -119,7 +121,7 @@ manifest_field() {
     awk -F '\t' -v key="$1" -v field="$2" '$1 == key {print $field; exit}' "$EXECUTABLES"
   fi
 }
-RECIPE_SHA=$(printf '%s\n' "${LATEST[@]}" "$ANSIBLE_PYTHON_ARGS" "$YAMLLINT_PYTHON_ARGS" | digest)
+RECIPE_SHA=$(printf '%s\n' "${LATEST[@]}" "$ANSIBLE_PYTHON_ARGS" "$PYTHON_ARGS" | digest)
 HEALTHY=1
 REPAIR_IDS='|'
 RECIPE_CHANGED=0
@@ -324,22 +326,23 @@ contains_tool() { case "$1" in *"|$2|"*) return 0 ;; *) return 1 ;; esac; }
 is_python_tool() { case "$1" in pipx:*) return 0 ;; *) return 1 ;; esac; }
 python_args() {
   case "$1" in
-    pipx:yamllint) printf '%s\n' "$YAMLLINT_PYTHON_ARGS" ;;
-    *) printf '%s\n' "$ANSIBLE_PYTHON_ARGS" ;;
+    pipx:ansible-*) printf '%s\n' "$ANSIBLE_PYTHON_ARGS" ;;
+    *) printf '%s\n' "$PYTHON_ARGS" ;;
   esac
 }
 shim_tool() {
   case "$1" in
     kubectl|helm|kubecolor|terraform|terragrunt|uv) printf '%s\n' "$1" ;;
-    gh|vault|k9s|kubectx|kubens|pulumi|crane|shellcheck|kubeconform) printf '%s\n' "$1" ;;
+    gh|vault|k9s|kubectx|kubens|pulumi|crane|shellcheck|kubeconform|tflint) printf '%s\n' "$1" ;;
     krew|kubectl-krew) printf 'krew\n' ;;
+    kubectl-switch) printf 'github:mirceanton/kubectl-switch\n' ;;
     uvx) printf 'uv\n' ;;
     # Language hosts ship in the Pulumi archive next to the CLI.
     pulumi-*) printf 'pulumi\n' ;;
     # ansible-lint is a separate package; match it before ansible-core's commands.
     ansible-lint) printf 'pipx:ansible-lint\n' ;;
     ansible|ansible-*) printf 'pipx:ansible-core\n' ;;
-    yamllint) printf 'pipx:yamllint\n' ;;
+    yamllint|pre-commit) printf 'pipx:%s\n' "$1" ;;
     *) return 1 ;;
   esac
 }

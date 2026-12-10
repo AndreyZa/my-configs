@@ -54,11 +54,13 @@ fi
 "$MISE_DATA_DIR/shims/kubecolor" version --client
 # kubectl finds krew as a plugin through the shims directory in PATH.
 KREW_ROOT="$fixture/krew" "$MISE_DATA_DIR/shims/kubectl" krew version
+"$MISE_DATA_DIR/shims/kubectl" switch --help
 "$MISE_DATA_DIR/shims/terraform" version
 "$MISE_DATA_DIR/shims/terragrunt" --version
 "$MISE_DATA_DIR/shims/ansible" --version
 "$MISE_DATA_DIR/shims/ansible-lint" --version
 "$MISE_DATA_DIR/shims/yamllint" --version
+"$MISE_DATA_DIR/shims/pre-commit" --version
 "$MISE_DATA_DIR/shims/gh" --version
 "$MISE_DATA_DIR/shims/vault" version
 "$MISE_DATA_DIR/shims/k9s" version --short
@@ -68,6 +70,7 @@ KREW_ROOT="$fixture/krew" "$MISE_DATA_DIR/shims/kubectl" krew version
 "$MISE_DATA_DIR/shims/crane" version
 "$MISE_DATA_DIR/shims/shellcheck" --version
 "$MISE_DATA_DIR/shims/kubeconform" -v
+"$MISE_DATA_DIR/shims/tflint" --version
 test ! -e "$MISE_DATA_DIR/shims/python"
 test ! -e "$MISE_DATA_DIR/shims/python3"
 
@@ -118,7 +121,7 @@ if "$BASH" "$repo/scripts/devops.sh" --check --target-dir "$target" > "$fixture/
 fi
 test ! -e "$MISE_DATA_DIR/shims/terraform"
 test ! -L "$MISE_DATA_DIR/shims/terraform"
-for command in kubectl helm kubecolor kubectl-krew terragrunt ansible ansible-lint yamllint; do
+for command in kubectl helm kubecolor kubectl-krew kubectl-switch terragrunt ansible ansible-lint yamllint pre-commit; do
   test -x "$MISE_DATA_DIR/shims/$command"
 done
 "$MISE_DATA_DIR/shims/kubectl" version --client
