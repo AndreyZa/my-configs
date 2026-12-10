@@ -51,13 +51,15 @@ def names(tool):
         return ['ansible', 'ansible-playbook', 'ansible-galaxy', 'ansible-vault']
     if tool == 'pipx:ansible-lint':
         return ['ansible-lint']
+    if tool == 'pipx:yamllint':
+        return ['yamllint']
     if tool == 'uv':
         return ['uv', 'uvx']
     return [tool]
 
 def location(name):
-    if name == 'ansible-lint':
-        tool = 'pipx:ansible-lint'
+    if name in ('ansible-lint', 'yamllint'):
+        tool = 'pipx:' + name
     else:
         tool = 'pipx:ansible-core' if name.startswith('ansible') else ('uv' if name == 'uvx' else name)
     value = read_tools()[tool]
@@ -217,6 +219,9 @@ grep -q 'tools.pipx:ansible-lint.uvx_args' "$LOG" || fail 'ansible-lint did not 
 [ "$(readlink "$TARGET/.local/share/mise/shims/ansible-lint")" = "$BIN/mise" ] || fail 'ansible-lint shim missing'
 grep -q '^exe:ansible-lint	.*/pipx-ansible-lint/' "$TARGET/.local/state/my-configs/devops-executables.tsv" \
   || fail 'ansible-lint resolved to the wrong package'
+[ "$(readlink "$TARGET/.local/share/mise/shims/yamllint")" = "$BIN/mise" ] || fail 'yamllint shim missing'
+grep -q '^"pipx:yamllint" = .*uvx_args = "--python 3.14"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml" \
+  || fail 'yamllint did not get its own isolated Python'
 if grep -q 'tools\."' "$LOG"; then fail 'quoted CLI tool key was used'; fi
 PROFILE="$TARGET/.config/mise/conf.d/my-configs-devops.toml"
 MANIFEST="$TARGET/.local/state/my-configs/devops-executables.tsv"
@@ -305,7 +310,7 @@ FAKE_FAIL_TOOL=terraform run_profile > "$FIXTURE/output" 2>&1
 grep -q 'WARNING: terraform: HTTP 404' "$FIXTURE/output" || fail '404 warning missing'
 [ ! -e "$TARGET/.local/share/mise/shims/terraform" ] || fail '404 exposed a broken Terraform shim'
 if grep -q '^"terraform"' "$TARGET/.config/mise/conf.d/my-configs-devops.toml"; then fail 'unavailable tool stayed selected'; fi
-for name in kubectl helm kubecolor terragrunt uv ansible ansible-playbook ansible-lint; do
+for name in kubectl helm kubecolor terragrunt uv ansible ansible-playbook ansible-lint yamllint; do
   [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "404 prevented $name installation"
 done
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'partial profile reported healthy'; fi
@@ -363,19 +368,20 @@ grep -q '^"terragrunt" = "2.0.0"$' "$update_profile" || fail '404 rolled back a 
 [ -x "$old_terraform" ] || fail '404 destroyed the previous Terraform executable'
 run_profile --check > "$FIXTURE/output"
 
-# Without uv, do not enter Ansible installation or retry it indefinitely.
+# Without uv, do not enter Python tool installation or retry it indefinitely.
 TARGET="$FIXTURE/http404-uv"
 : > "$LOG"
 FAKE_FAIL_TOOL=uv run_profile > "$FIXTURE/output" 2>&1
-if grep -E '^install .*pipx:ansible-(core|lint)|^latest pipx:ansible-(core|lint)' "$LOG" >/dev/null; then fail 'Ansible attempted without uv'; fi
+if grep -E '^(install|latest) .*pipx:' "$LOG" >/dev/null; then fail 'Python tool attempted without uv'; fi
 [ ! -e "$TARGET/.local/share/mise/shims/uv" ] || fail '404 uv shim published'
 [ ! -e "$TARGET/.local/share/mise/shims/ansible" ] || fail 'Ansible shim published without uv'
 [ ! -e "$TARGET/.local/share/mise/shims/ansible-lint" ] || fail 'ansible-lint shim published without uv'
+[ ! -e "$TARGET/.local/share/mise/shims/yamllint" ] || fail 'yamllint shim published without uv'
 [ -x "$TARGET/.local/share/mise/shims/terraform" ] || fail 'uv failure stopped independent tools'
 if run_profile --check > "$FIXTURE/output" 2>&1; then fail 'missing uv/Ansible reported healthy'; fi
 : > "$LOG"
 run_profile > "$FIXTURE/output"
-[ "$(grep -c '^install ' "$LOG")" -eq 3 ] || fail 'uv recovery reinstalled independent tools'
+[ "$(grep -c '^install ' "$LOG")" -eq 4 ] || fail 'uv recovery reinstalled independent tools'
 run_profile --check > "$FIXTURE/output"
 
 # Changed uv options for the same version must rebuild that Python environment.

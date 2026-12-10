@@ -14,9 +14,9 @@ Usage: bash scripts/devops.sh [--check] [--update] [--target-dir DIR] [--skip-pa
                               [--kubectl-track X.Y|latest]
 
 Install kubectl, Helm, kubecolor, Terraform, Terragrunt, Ansible, ansible-lint,
-GitHub CLI, Vault, k9s, kubectx/kubens, Pulumi, crane, ShellCheck and kubeconform
-through mise. Ansible and ansible-lint use their own uv-managed Python 3.14,
-without changing the system Python.
+yamllint, GitHub CLI, Vault, k9s, kubectx/kubens, Pulumi, crane, ShellCheck and
+kubeconform through mise. Ansible, ansible-lint and yamllint use their own
+uv-managed Python 3.14, without changing the system Python.
 --check          Check the profile, shims and real tool executables; no writes/network.
 --update         Resolve current stable releases and save their exact versions.
 --target-dir DIR Store this profile and its tool data beneath DIR (default: home).
@@ -61,9 +61,9 @@ EXECUTABLES="$STATE_DIR/devops-executables.tsv"
 KUBECTL_TRACK_FILE="$STATE_DIR/devops-kubectl-track"
 # Plain binaries share one rule: the command and the mise tool have one name.
 PLAIN_TOOLS=(gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform)
-COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook ansible-lint uv "${PLAIN_TOOLS[@]}")
-TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' uv "${PLAIN_TOOLS[@]}")
-TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' "${PLAIN_TOOLS[@]}")
+COMMANDS=(kubectl helm kubecolor terraform terragrunt ansible ansible-playbook ansible-lint yamllint uv "${PLAIN_TOOLS[@]}")
+TOOL_IDS=(kubectl helm kubecolor terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' uv "${PLAIN_TOOLS[@]}")
+TOOLS=(kubectl helm kubecolor terraform terragrunt uv 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' "${PLAIN_TOOLS[@]}")
 if [ -n "$KUBECTL_TRACK_OPTION" ]; then KUBECTL_TRACK=$KUBECTL_TRACK_OPTION
 elif [ -f "$KUBECTL_TRACK_FILE" ]; then KUBECTL_TRACK=$(cat "$KUBECTL_TRACK_FILE")
 else KUBECTL_TRACK=latest
@@ -81,6 +81,7 @@ for tool in "${TOOLS[@]}"; do LATEST+=("$(tool_spec "$tool")"); done
 # cryptography 51 makes every ansible-core command print a DSA deprecation
 # warning (ansible/ansible#88014). Drop the pin once a fixed ansible-core ships.
 ANSIBLE_PYTHON_ARGS='--python 3.14 --with cryptography<51 --with hvac --with netaddr --with jmespath --with kubernetes'
+YAMLLINT_PYTHON_ARGS='--python 3.14'
 
 log() { printf 'devops: %s\n' "$*"; }
 die() { printf 'devops: %s\n' "$*" >&2; exit 1; }
@@ -115,7 +116,7 @@ manifest_field() {
     awk -F '\t' -v key="$1" -v field="$2" '$1 == key {print $field; exit}' "$EXECUTABLES"
   fi
 }
-RECIPE_SHA=$(printf '%s\n' "${LATEST[@]}" "$ANSIBLE_PYTHON_ARGS" | digest)
+RECIPE_SHA=$(printf '%s\n' "${LATEST[@]}" "$ANSIBLE_PYTHON_ARGS" "$YAMLLINT_PYTHON_ARGS" | digest)
 HEALTHY=1
 REPAIR_IDS='|'
 RECIPE_CHANGED=0
@@ -307,6 +308,12 @@ run_optional_download() {
 contains_tool() { case "$1" in *"|$2|"*) return 0 ;; *) return 1 ;; esac; }
 # Python tools are installed by uv into their own environments.
 is_python_tool() { case "$1" in pipx:*) return 0 ;; *) return 1 ;; esac; }
+python_args() {
+  case "$1" in
+    pipx:yamllint) printf '%s\n' "$YAMLLINT_PYTHON_ARGS" ;;
+    *) printf '%s\n' "$ANSIBLE_PYTHON_ARGS" ;;
+  esac
+}
 shim_tool() {
   case "$1" in
     kubectl|helm|kubecolor|terraform|terragrunt|uv) printf '%s\n' "$1" ;;
@@ -317,6 +324,7 @@ shim_tool() {
     # ansible-lint is a separate package; match it before ansible-core's commands.
     ansible-lint) printf 'pipx:ansible-lint\n' ;;
     ansible|ansible-*) printf 'pipx:ansible-core\n' ;;
+    yamllint) printf 'pipx:yamllint\n' ;;
     *) return 1 ;;
   esac
 }
@@ -383,9 +391,10 @@ for tool in "${TOOLS[@]}"; do
   options_changed=0
   if is_python_tool "$tool"; then
     key="tools.$tool.uvx_args"
+    wanted=$(python_args "$tool")
     option=$(mise_run config get --file "$ACTIVE_PROFILE" "$key" 2>/dev/null || true)
-    if [ "$option" != "$ANSIBLE_PYTHON_ARGS" ]; then
-      mise_run config set --file "$ACTIVE_PROFILE" --type string -- "$key" "$ANSIBLE_PYTHON_ARGS"
+    if [ "$option" != "$wanted" ]; then
+      mise_run config set --file "$ACTIVE_PROFILE" --type string -- "$key" "$wanted"
       options_changed=1
     fi
   fi

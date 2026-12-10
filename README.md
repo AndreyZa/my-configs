@@ -168,11 +168,11 @@ bash my-configs/setup.sh --devops --update
 ```
 
 Профиль устанавливает через mise kubectl, Helm, kubecolor, Terraform, Terragrunt,
-Ansible, ansible-lint, GitHub CLI (`gh`), Vault, k9s, kubectx/kubens, Pulumi,
-crane, ShellCheck и kubeconform. Конфигурация профиля отделена от остальных
-настроек mise; настройки конкретного проекта имеют приоритет. Python для Ansible
-и ansible-lint изолирован. После обновления my-configs, добавившего инструмент,
-профиль применяется с `--update`.
+Ansible, ansible-lint, yamllint, GitHub CLI (`gh`), Vault, k9s, kubectx/kubens,
+Pulumi, crane, ShellCheck и kubeconform. Конфигурация профиля отделена от
+остальных настроек mise; настройки конкретного проекта имеют приоритет. Python
+для Ansible, ansible-lint и yamllint изолирован. После обновления my-configs,
+добавившего инструмент, профиль применяется с `--update`.
 Docker Engine/Desktop и Kubernetes-кластер профиль не разворачивает.
 
 kubectl можно держать на последнем патче минорной версии кластера:

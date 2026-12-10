@@ -56,6 +56,7 @@ fi
 "$MISE_DATA_DIR/shims/terragrunt" --version
 "$MISE_DATA_DIR/shims/ansible" --version
 "$MISE_DATA_DIR/shims/ansible-lint" --version
+"$MISE_DATA_DIR/shims/yamllint" --version
 "$MISE_DATA_DIR/shims/gh" --version
 "$MISE_DATA_DIR/shims/vault" version
 "$MISE_DATA_DIR/shims/k9s" version --short
@@ -115,7 +116,7 @@ if "$BASH" "$repo/scripts/devops.sh" --check --target-dir "$target" > "$fixture/
 fi
 test ! -e "$MISE_DATA_DIR/shims/terraform"
 test ! -L "$MISE_DATA_DIR/shims/terraform"
-for command in kubectl helm kubecolor terragrunt ansible ansible-lint; do
+for command in kubectl helm kubecolor terragrunt ansible ansible-lint yamllint; do
   test -x "$MISE_DATA_DIR/shims/$command"
 done
 "$MISE_DATA_DIR/shims/kubectl" version --client
