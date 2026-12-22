@@ -703,7 +703,7 @@ mc_gsettings_set_if_changed() {
 
 mc_configure_terminal_font() {
   local schemas profile schema
-  [[ "$MC_OS" == Linux && "$MC_TARGET" == "$HOME" ]] || return 0
+  [[ "$MC_OS" == Linux && "$MC_TARGET" -ef "$HOME" ]] || return 0
   command -v gsettings >/dev/null 2>&1 || return 0
   # Do not manufacture a D-Bus address on headless/WSL machines.
   [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] || return 0

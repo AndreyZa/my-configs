@@ -247,6 +247,22 @@ fi
 grep -qx -- '--check' "$TEST_TMP/devops-args"
 pass 'a failed base check does not hide the DevOps profile check'
 
+# HOME can be a symlink; the resolved target is still the user's own directory.
+(
+  HOME_COPY="$TEST_TMP/home-installer"
+  cp -R "$COPY" "$HOME_COPY"
+  printf '\nmc_change_shell() { echo login-shell-considered; }\n' >> "$HOME_COPY/lib/bootstrap.sh"
+  cp -R "$FORWARD_TARGET" "$TEST_TMP/physical-home"
+  ln -s "$TEST_TMP/physical-home" "$TEST_TMP/linked-home"
+  HOME="$TEST_TMP/linked-home" "$BASH" "$HOME_COPY/setup.sh" --skip-packages --no-fonts \
+    </dev/null >"$TEST_TMP/linked-home.log" 2>&1
+  grep -qx 'login-shell-considered' "$TEST_TMP/linked-home.log"
+  HOME="$TEST_TMP/linked-home" "$BASH" "$HOME_COPY/setup.sh" --skip-packages --no-fonts \
+    --target-dir "$FORWARD_TARGET" </dev/null >"$TEST_TMP/other-target.log" 2>&1
+  if grep -q 'login-shell-considered' "$TEST_TMP/other-target.log"; then exit 1; fi
+)
+pass 'a symlinked HOME is the current home; another target leaves the login shell alone'
+
 # The doctor must reject modified or stale managed dependencies.
 (
   MC_TARGET="$TEST_TMP/doctor"

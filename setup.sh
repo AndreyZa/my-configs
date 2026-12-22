@@ -71,7 +71,8 @@ fi
 MC_STATE="$MC_TARGET/.local/state/my-configs"
 MC_BACKUP_DIR=''
 MC_CONFLICTS=0
-if [[ "$MC_TARGET" != "$HOME" ]]; then MC_NO_CHSH=1; fi
+# MC_TARGET is a physical path, while HOME itself can lead through a symlink.
+if [[ ! "$MC_TARGET" -ef "$HOME" ]]; then MC_NO_CHSH=1; fi
 
 if (( MC_RESTORE_LOCAL )); then
   (( ! MC_CHECK && ! MC_UPDATE && ! MC_DEVOPS )) || mc_die '--restore-local cannot be combined with --check, --update or --devops'
