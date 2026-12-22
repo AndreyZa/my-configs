@@ -86,6 +86,8 @@ if (( ! ${+plugins} )); then
   local plugin
   local -a available_plugins
   [[ -x ${commands[git]-} ]] && available_plugins+=(git)
+  [[ -x ${commands[gh]-} ]] && available_plugins+=(gh)
+  [[ -x ${commands[glab]-} ]] && available_plugins+=(glab)
   [[ -x ${commands[ansible]-} ]] && available_plugins+=(ansible)
   if [[ -x ${commands[kubectl]-} ]]; then
     available_plugins+=(kubectl)

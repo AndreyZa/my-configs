@@ -14,10 +14,10 @@ Usage: bash scripts/devops.sh [--check] [--update] [--target-dir DIR] [--skip-pa
                               [--kubectl-track X.Y|latest]
 
 Install kubectl, Helm, kubecolor, krew, kubectl-switch, Terraform, Terragrunt,
-TFLint, Ansible, ansible-lint, yamllint, pre-commit, GitHub CLI, Vault, k9s,
-kubectx/kubens, Pulumi, crane, ShellCheck and kubeconform through mise. Ansible,
-ansible-lint, yamllint and pre-commit use their own uv-managed Python 3.14,
-without changing the system Python.
+TFLint, Ansible, ansible-lint, yamllint, pre-commit, GitHub CLI, GitLab CLI,
+Vault, k9s, kubectx/kubens, Pulumi, crane, ShellCheck and kubeconform through
+mise. Ansible, ansible-lint, yamllint and pre-commit use their own uv-managed
+Python 3.14, without changing the system Python.
 --check          Check the profile, shims and real tool executables; no writes/network.
 --update         Resolve current stable releases and save their exact versions.
 --target-dir DIR Store this profile and its tool data beneath DIR (default: home).
@@ -61,7 +61,7 @@ STAMP="$STATE_DIR/devops-profile.sha256"
 EXECUTABLES="$STATE_DIR/devops-executables.tsv"
 KUBECTL_TRACK_FILE="$STATE_DIR/devops-kubectl-track"
 # Plain binaries share one rule: the command and the mise tool have one name.
-PLAIN_TOOLS=(gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform tflint)
+PLAIN_TOOLS=(gh glab vault k9s kubectx kubens pulumi crane shellcheck kubeconform tflint)
 # krew is run as "kubectl krew", so the command that matters is kubectl-krew.
 COMMANDS=(kubectl helm kubecolor kubectl-krew kubectl-switch terraform terragrunt ansible ansible-playbook ansible-lint yamllint pre-commit uv "${PLAIN_TOOLS[@]}")
 TOOL_IDS=(kubectl helm kubecolor krew 'github:mirceanton/kubectl-switch' terraform terragrunt 'pipx:ansible-core' 'pipx:ansible-core' 'pipx:ansible-lint' 'pipx:yamllint' 'pipx:pre-commit' uv "${PLAIN_TOOLS[@]}")
@@ -333,7 +333,7 @@ python_args() {
 shim_tool() {
   case "$1" in
     kubectl|helm|kubecolor|terraform|terragrunt|uv) printf '%s\n' "$1" ;;
-    gh|vault|k9s|kubectx|kubens|pulumi|crane|shellcheck|kubeconform|tflint) printf '%s\n' "$1" ;;
+    gh|glab|vault|k9s|kubectx|kubens|pulumi|crane|shellcheck|kubeconform|tflint) printf '%s\n' "$1" ;;
     krew|kubectl-krew) printf 'krew\n' ;;
     kubectl-switch) printf 'github:mirceanton/kubectl-switch\n' ;;
     uvx) printf 'uv\n' ;;

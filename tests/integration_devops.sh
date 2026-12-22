@@ -62,6 +62,7 @@ KREW_ROOT="$fixture/krew" "$MISE_DATA_DIR/shims/kubectl" krew version
 "$MISE_DATA_DIR/shims/yamllint" --version
 "$MISE_DATA_DIR/shims/pre-commit" --version
 "$MISE_DATA_DIR/shims/gh" --version
+"$MISE_DATA_DIR/shims/glab" --version
 "$MISE_DATA_DIR/shims/vault" version
 "$MISE_DATA_DIR/shims/k9s" version --short
 "$MISE_DATA_DIR/shims/kubectx" --version

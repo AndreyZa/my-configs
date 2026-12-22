@@ -455,7 +455,7 @@ run_profile --check > "$FIXTURE/output"
 # kubectl can follow a cluster's minor version; the choice persists across runs.
 TARGET="$FIXTURE/kubectl-track"
 run_profile > "$FIXTURE/output"
-for name in gh vault k9s kubectx kubens pulumi crane shellcheck kubeconform tflint; do
+for name in gh glab vault k9s kubectx kubens pulumi crane shellcheck kubeconform tflint; do
   [ -x "$TARGET/.local/share/mise/shims/$name" ] || fail "$name shim missing"
 done
 track_file="$TARGET/.local/state/my-configs/devops-kubectl-track"

@@ -30,7 +30,7 @@ fixture="$test_dir/full"
 mkdir -p "$fixture/.oh-my-zsh/.git"
 mkdir -p "$fixture/krew/bin"
 : > "$fixture/.oh-my-zsh/.git/my-configs-owner"
-for command in git kubectl kubecolor terragrunt fzf; do
+for command in git glab kubectl kubecolor terragrunt fzf; do
   printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/$command"
   chmod +x "$fixture/bin/$command"
 done
@@ -43,7 +43,7 @@ for command in docker docker-compose; do
   ln -s "$fixture/stopped-docker-desktop/$command" "$fixture/mise/shims/$command"
 done
 
-for plugin in git kubectl docker docker-compose brew; do
+for plugin in git glab kubectl docker docker-compose brew; do
   mkdir -p "$fixture/.oh-my-zsh/plugins/$plugin"
   : > "$fixture/.oh-my-zsh/plugins/$plugin/$plugin.plugin.zsh"
 done
@@ -137,6 +137,7 @@ for platform in linux darwin; do
       autoload +X _kubectl || exit 20
       [[ "$(whence -p kubectl)" == "$MISE_DATA_DIR/shims/kubectl" ]] || exit 21
       (( ${path[(Ie)$KREW_ROOT/bin]} )) || exit 40
+      (( ${plugins[(Ie)glab]} )) || exit 41
       (( $+commands[docker] && ! ${plugins[(Ie)docker]} && ! ${plugins[(Ie)docker-compose]} )) || exit 42
       if [[ "$MY_CONFIGS_SMOKE_PLATFORM" == darwin ]]; then
         [[ ${plugins[(Ie)brew]} != 0 ]] || exit 22
