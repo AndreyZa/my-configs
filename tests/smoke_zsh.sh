@@ -37,8 +37,13 @@ done
 # Older fzf packages reject --zsh and require their separately installed script.
 printf '#!/bin/sh\nexit 2\n' > "$fixture/bin/fzf"
 cp "$fixture/bin/kubectl" "$fixture/mise/shims/kubectl"
+# Docker Desktop leaves such links in WSL while it is stopped. This directory
+# precedes every other one that could provide a working docker.
+for command in docker docker-compose; do
+  ln -s "$fixture/stopped-docker-desktop/$command" "$fixture/mise/shims/$command"
+done
 
-for plugin in git kubectl brew; do
+for plugin in git kubectl docker docker-compose brew; do
   mkdir -p "$fixture/.oh-my-zsh/plugins/$plugin"
   : > "$fixture/.oh-my-zsh/plugins/$plugin/$plugin.plugin.zsh"
 done
@@ -132,6 +137,7 @@ for platform in linux darwin; do
       autoload +X _kubectl || exit 20
       [[ "$(whence -p kubectl)" == "$MISE_DATA_DIR/shims/kubectl" ]] || exit 21
       (( ${path[(Ie)$KREW_ROOT/bin]} )) || exit 40
+      (( $+commands[docker] && ! ${plugins[(Ie)docker]} && ! ${plugins[(Ie)docker-compose]} )) || exit 42
       if [[ "$MY_CONFIGS_SMOKE_PLATFORM" == darwin ]]; then
         [[ ${plugins[(Ie)brew]} != 0 ]] || exit 22
         [[ "$(whence -p brew)" == "$HOMEBREW_PREFIX/bin/brew" ]] || exit 23

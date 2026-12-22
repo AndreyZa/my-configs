@@ -78,24 +78,25 @@ if (( ! ${+ZSH_THEME} )); then
 fi
 
 # Optional command-line tools are installed separately. A base terminal should
-# never load a missing plugin or advertise aliases for an absent tool.
+# never load a missing plugin or advertise aliases for an absent tool. Test the
+# file, not only its name: a stopped Docker Desktop leaves dangling links in WSL.
 if (( ! ${+plugins} )); then
   plugins=()
   () {
   local plugin
   local -a available_plugins
-  (( $+commands[git] )) && available_plugins+=(git)
-  (( $+commands[ansible] )) && available_plugins+=(ansible)
-  if (( $+commands[kubectl] )); then
+  [[ -x ${commands[git]-} ]] && available_plugins+=(git)
+  [[ -x ${commands[ansible]-} ]] && available_plugins+=(ansible)
+  if [[ -x ${commands[kubectl]-} ]]; then
     available_plugins+=(kubectl)
-    (( $+commands[kubecolor] )) && available_plugins+=(zsh-kubecolor)
+    [[ -x ${commands[kubecolor]-} ]] && available_plugins+=(zsh-kubecolor)
   fi
-  (( $+commands[docker] )) && available_plugins+=(docker)
-  (( $+commands[docker] || $+commands[docker-compose] )) && available_plugins+=(docker-compose)
-  (( $+commands[helm] )) && available_plugins+=(helm)
-  (( $+commands[vault] )) && available_plugins+=(vault)
-  (( $+commands[terraform] )) && available_plugins+=(terraform)
-  [[ "$OSTYPE" == darwin* ]] && (( $+commands[brew] )) && available_plugins+=(brew)
+  [[ -x ${commands[docker]-} ]] && available_plugins+=(docker)
+  [[ -x ${commands[docker]-} || -x ${commands[docker-compose]-} ]] && available_plugins+=(docker-compose)
+  [[ -x ${commands[helm]-} ]] && available_plugins+=(helm)
+  [[ -x ${commands[vault]-} ]] && available_plugins+=(vault)
+  [[ -x ${commands[terraform]-} ]] && available_plugins+=(terraform)
+  [[ "$OSTYPE" == darwin* && -x ${commands[brew]-} ]] && available_plugins+=(brew)
 
   for plugin in "${available_plugins[@]}"; do
     if [[ -r "$ZSH_CUSTOM/plugins/$plugin/$plugin.plugin.zsh" \
