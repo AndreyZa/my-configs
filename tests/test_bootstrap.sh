@@ -238,6 +238,15 @@ MC_TEST_DEVOPS_ARGS="$TEST_TMP/devops-args" "$BASH" "$COPY/setup.sh" \
 grep -qx -- '--skip-packages' "$TEST_TMP/devops-args"
 pass '--skip-packages is forwarded to the optional profile'
 
+# A failed base check still reports the profile, and the exit status stays 1.
+rm "$TEST_TMP/devops-args"
+if MC_TEST_DEVOPS_ARGS="$TEST_TMP/devops-args" "$BASH" "$COPY/setup.sh" --check --devops --no-fonts \
+  --target-dir "$TEST_TMP/not-created" >"$TEST_TMP/check-both.log" 2>&1; then
+  printf 'Check unexpectedly accepted an empty destination\n' >&2; exit 1
+fi
+grep -qx -- '--check' "$TEST_TMP/devops-args"
+pass 'a failed base check does not hide the DevOps profile check'
+
 # The doctor must reject modified or stale managed dependencies.
 (
   MC_TARGET="$TEST_TMP/doctor"

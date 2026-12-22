@@ -80,9 +80,13 @@ if (( MC_RESTORE_LOCAL )); then
 fi
 
 if (( MC_CHECK )); then
-  mc_check_installation
-  if (( MC_DEVOPS )); then "$BASH" "$BOOTSTRAP_ROOT/scripts/devops.sh" --check --target-dir "$MC_TARGET"; fi
-  exit 0
+  # Report both parts: a base problem must not hide the profile's state.
+  check_failed=0
+  mc_check_installation || check_failed=1
+  if (( MC_DEVOPS )); then
+    "$BASH" "$BOOTSTRAP_ROOT/scripts/devops.sh" --check --target-dir "$MC_TARGET" || check_failed=1
+  fi
+  exit "$check_failed"
 fi
 
 if (( ! MC_SKIP_PACKAGES )); then mc_install_packages; fi
